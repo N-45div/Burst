@@ -1,0 +1,50 @@
+# Burst
+
+**Friends in different places decorate one page together, to celebrate anything. Tell the AI what to add. If the page breaks, the whole computer goes back in time.**
+
+Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (26 Dec 2026 to 1 Jan 2027). It is an agent that runs on Fly.io Sprites and uses Sprites connectors.
+
+> Work in progress. This README says what works today. The full notes, day by day, are in [PLAN.md](PLAN.md).
+
+## How a party works
+
+1. The host opens a room and types what the party celebrates: "Happy Birthday Maya", "Happy New Year". Those words go on the page.
+2. Friends join on their phones with a 4-letter code. They can add their city, and it lights up on a map.
+3. On your turn you tell the AI one thing to add: balloons, a marching band, falling snow.
+4. The AI writes real code into the live page. A real browser then checks the page: does it load, is it fast, can the sign still be read?
+5. If the check fails, the page **bursts**. The whole computer is restored from a checkpoint in about 3 seconds, and proven clean.
+
+When no party is on, the AI plays alone on a Christmas tree, one decoration every 15 minutes.
+
+![The host screen during a birthday party](docs/birthday-host.jpg)
+
+## Why this needs Sprites
+
+- **Whole-computer rewind.** The AI may write files and run commands, not only HTML. A checkpoint puts the whole machine back, and a file fingerprint proves it.
+- **Two Sprites, no keys.** The *Tree* serves the page that gets wrecked. It has no keys, no connectors and no internet. The *Keeper* runs the agent and controls the Tree through Sprite grants. No Fly token is on either Sprite.
+- **Connectors.** The model is reached through the Ollama connector, so the key never sits on a Sprite. A Pinecone memory is written but not switched on yet.
+- **Sleep and schedule.** Both Sprites sleep when idle. A Sprite automation wakes the Keeper for each turn.
+
+## What is in this repository
+
+| Folder | What it is |
+|---|---|
+| `tree/` | The page that gets decorated, and the small tool that applies one decoration |
+| `keeper/turn.py` | One turn: ask the AI, apply, check, burst and rewind |
+| `keeper/check.py` | The check, in a real headless browser |
+| `keeper/room.py`, `keeper/pages/` | The party room, the phone page and the host screen |
+| `keeper/places.py` | A typed city becomes a spot on the map |
+| `keeper/memory.py` | The Pinecone memory (not live yet) |
+| `keeper/*test.py` | Tests that run on the real Sprites, with the real AI |
+| `scripts/` | Small `curl` scripts that drive Sprites through the Sprites API |
+
+## Known limits, said plainly
+
+- No real phone has played yet. All tests so far use pretend phones on the Keeper.
+- A burst clears the whole round. Going back only one step is not built yet.
+- The check looks at one screen size (1280 by 720).
+- The Pinecone memory has never run against Pinecone.
+
+## Built with AI help
+
+This project is built during Hack-mas with Claude Code as the coding assistant.
