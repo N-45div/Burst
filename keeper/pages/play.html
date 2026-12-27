@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BURST: play</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#12060a;color:#fff3d6;font-family:Georgia,serif;font-size:18px}
+header{padding:12px;text-align:center;background:repeating-linear-gradient(45deg,#b31212 0 14px,#0b3d2e 14px 28px)}
+h1{margin:0;font-size:44px;letter-spacing:.06em;color:#ffe14d;text-shadow:3px 3px 0 #000}
+main{max-width:520px;margin:0 auto;padding:14px}
+.box{background:#0b3d2e;border:3px dashed #ffe14d;padding:14px;margin:12px 0}
+.big{font-size:26px;font-weight:bold;color:#ffe14d;line-height:1.2}
+input,textarea,button{font:inherit;width:100%;padding:12px;border:0;border-radius:6px;margin-top:8px}
+textarea{height:86px;resize:none}
+button{background:#ffe14d;color:#12060a;font-weight:bold;font-size:22px;cursor:pointer}
+button:disabled{opacity:.5}
+button.quiet{background:#2a0d12;color:#fff3d6;font-size:16px;border:1px solid #b31212}
+.err{color:#ff9a9a;min-height:1.2em;margin:6px 0 0}
+.players{list-style:none;padding:0;margin:0}
+.players li{padding:6px 0;border-bottom:1px solid #1d5b47;display:flex;justify-content:space-between}
+.players .away{opacity:.4}
+.burst{background:#b31212;border-color:#fff;animation:shake .5s 4}
+.burst img{width:100%;display:block;margin-top:8px;border:3px solid #fff}
+@keyframes shake{25%{transform:translate(-6px,3px) rotate(-1deg)}75%{transform:translate(6px,-3px) rotate(1deg)}}
+.stage{width:100%;aspect-ratio:16/9;overflow:hidden;border:4px ridge #ffe14d;background:#0b3d2e;margin-top:8px}
+.stage iframe{width:1280px;height:720px;border:0;transform-origin:0 0;display:block}
+small{color:#c9e8d6}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>BURST</h1></header>
+<main>
+
+<section id="door">
+  <div class="box">
+    <div class="big">Join the party</div>
+    <input id="code" placeholder="Room code" maxlength="4" autocomplete="off" autocapitalize="characters">
+    <input id="name" placeholder="Your name" maxlength="16" autocomplete="off">
+    <input id="city" placeholder="Your city (if you like)" maxlength="30" autocomplete="off">
+    <small>Only the city, for the party map. Never your address.</small>
+    <button id="join">Come in</button>
+    <p class="err" id="doorErr"></p>
+  </div>
+  <p><small>Friends in different places decorate one page together, for a birthday, a new year, anything. Take turns telling the AI one thing to add. Nobody knows how much the page can take. Whoever makes it burst wins the round.</small></p>
+</section>
+
+<section id="game" hidden>
+  <div class="box" id="statusBox"><div class="big" id="status">...</div><small id="sub"></small></div>
+
+  <div class="box" id="wishBox" hidden>
+    <textarea id="wish" maxlength="200" placeholder="What should the AI add? A disco ball, a marching band, falling snow..."></textarea>
+    <button id="hit">Hit the piñata</button>
+    <button class="quiet" id="ask">🔮 Ask the piñata's memory first</button>
+    <p id="hintOut"><small></small></p>
+    <p class="err" id="wishErr"></p>
+  </div>
+
+  <div class="box" id="lastBox" hidden></div>
+
+  <div class="box">
+    <ul class="players" id="players"></ul>
+    <small id="roomInfo"></small>
+  </div>
+
+  <button class="quiet" id="peek">Peek at the live piñata</button>
+  <div id="peekBox"></div>
+</section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let token = localStorage.getItem('burst_token');
+let lastSeen = 0, peeking = false;
+// The check judges the page on a 1280 by 720 screen. Show exactly that picture, shrunk to fit.
+function fitStages() { document.querySelectorAll('.stage').forEach(s => { const f = s.querySelector('iframe'); if (f) f.style.transform = 'scale(' + s.clientWidth / 1280 + ')'; }); }
+addEventListener('resize', fitStages);
+
+async function call(path, body) {
+  const opt = {headers: {'X-Burst-Token': token || ''}};
+  if (body) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+  const r = await fetch(path, opt);
+  return {ok: r.ok, status: r.status, data: await r.json().catch(() => ({}))};
+}
+
+$('join').onclick = async () => {
+  $('doorErr').textContent = '';
+  const r = await call('/api/join', {code: $('code').value, name: $('name').value, city: $('city').value});
+  if (!r.ok) { $('doorErr').textContent = r.data.error || 'That did not work.'; return; }
+  token = r.data.token; localStorage.setItem('burst_token', token); tick();
+};
+
+$('hit').onclick = async () => {
+  $('wishErr').textContent = ''; $('hit').disabled = true;
+  const r = await call('/api/wish', {wish: $('wish').value});
+  $('hit').disabled = false;
+  if (!r.ok) { $('wishErr').textContent = r.data.error || 'That did not work.'; return; }
+  $('wish').value = ''; $('hintOut').firstChild.textContent = ''; tick();
+};
+
+$('ask').onclick = async () => {
+  $('wishErr').textContent = '';
+  const r = await call('/api/hint', {wish: $('wish').value});
+  if (!r.ok) { $('wishErr').textContent = r.data.error || 'That did not work.'; return; }
+  const m = r.data, out = $('hintOut').firstChild;
+  if (!m.seen) { out.textContent = '🔮 The memory has nothing like that. You are the first.'; return; }
+  out.textContent = '🔮 The ' + m.seen + ' closest things it remembers: ' + m.burst + ' burst the tree, ' + (m.seen - m.burst) +
+    ' held. Closest: ' + m.like.map(x => x.name + ' (' + x.outcome + ')').join(', ') + '.';
+};
+
+$('peek').onclick = () => { peeking = !peeking; drawPeek(true); };
+function drawPeek(force) {
+  $('peek').textContent = peeking ? 'Hide the live piñata' : 'Peek at the live piñata';
+  if (!peeking) { $('peekBox').innerHTML = ''; return; }
+  if (force || !$('peekBox').firstChild)
+    { $('peekBox').innerHTML = '<div class="stage"><iframe sandbox="allow-scripts" src="/tree/?t=' + Date.now() + '" title="the live piñata"></iframe></div>'; fitStages(); }
+}
+
+function memoryLine(m) {
+  if (!m || !m.seen) return '';
+  return '<p><small>🔮 The memory had seen ' + esc(m.seen) + ' things like it. ' + esc(m.burst) + ' of them burst.</small></p>';
+}
+function drawLast(l) {
+  const box = $('lastBox');
+  if (!l) { box.hidden = true; return; }
+  box.hidden = false;
+  box.className = 'box' + (l.kind === 'burst' ? ' burst' : '');
+  if (l.kind === 'burst')
+    box.innerHTML = '<div class="big">💥 BURST! ' + esc(l.player) + ' wins the round!</div>' +
+      '<p>' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. The AI built “' + esc(l.name) + '” and ' + esc(l.reason) +
+      '. It had survived ' + esc(l.survived) + ' hits.</p>' +
+      (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page when it burst" onerror="this.remove()">' : '') +
+      '<p><small>The whole computer went back in time in ' + esc(l.restore_s) + ' s. A fresh piñata is up.</small></p>' + memoryLine(l.memory);
+  else if (l.kind === 'hit')
+    box.innerHTML = '<b>✅ Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) +
+      '”. The AI built “' + esc(l.name) + '”.' + memoryLine(l.memory);
+  else
+    box.innerHTML = '<b>🤷 No hit.</b> ' + esc(l.why) + ' (' + esc(l.player) + ': “' + esc(l.wish) + '”)';
+}
+
+function draw(v) {
+  $('door').hidden = true; $('game').hidden = false;
+  let status, sub = (v.picture || '') + ' ' + (v.sign || '') + ' · Round ' + v.round + ' · ' + v.hits + ' hit' + (v.hits === 1 ? '' : 's') + ' so far';
+  if (v.status === 'working' && v.building)
+    status = '🔨 The AI is building ' + (v.building.player === v.you ? 'your' : v.building.player + '’s') + ' wish: “' + v.building.wish + '”';
+  else if (v.your_turn) status = '🎯 Your turn, ' + v.you + '!';
+  else if (v.turn_name) status = '⏳ ' + v.turn_name + ' is choosing...';
+  else status = 'Waiting for players...';
+  $('status').textContent = status; $('sub').textContent = sub;
+  $('wishBox').hidden = !(v.your_turn && v.status === 'idle');
+  $('ask').hidden = !v.memory;
+  $('players').innerHTML = v.players.map(p =>
+    '<li class="' + (p.here ? '' : 'away') + '"><span>' + (p.turn ? '👉 ' : '') + esc(p.name) + (p.name === v.you ? ' (you)' : '') + (p.city ? ' <small>· ' + esc(p.city) + '</small>' : '') +
+    '</span><span>' + '🏆'.repeat(Math.min(p.wins, 8)) + (p.wins ? ' ' + p.wins : '') + '</span></li>').join('');
+  $('roomInfo').textContent = v.wishes_left + ' wishes left · room closes in ' + v.minutes_left + ' min';
+  drawLast(v.last);
+  if (v.last && v.last.t !== lastSeen) { lastSeen = v.last.t; if (peeking) drawPeek(true); }
+}
+
+async function tick() {
+  if (!token) { $('door').hidden = false; $('game').hidden = true; return; }
+  try {
+    const r = await call('/api/room');
+    if (r.status === 401) { token = null; localStorage.removeItem('burst_token'); $('door').hidden = false; $('game').hidden = true;
+                            $('doorErr').textContent = 'That room has closed. Ask your host for a new code.'; return; }
+    if (r.ok) draw(r.data);
+  } catch (e) { /* the phone lost its connection for a moment; the next tick tries again */ }
+}
+tick(); setInterval(tick, 2000);
+</script>
+</body>
+</html>

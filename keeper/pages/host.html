@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BURST: host</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#12060a;color:#fff3d6;font-family:Georgia,serif;font-size:20px}
+header{padding:14px;text-align:center;background:repeating-linear-gradient(45deg,#b31212 0 18px,#0b3d2e 18px 36px)}
+h1{margin:0;font-size:60px;letter-spacing:.06em;color:#ffe14d;text-shadow:4px 4px 0 #000}
+main{max-width:1300px;margin:0 auto;padding:16px;display:grid;grid-template-columns:1fr 380px;gap:16px}
+main>div{min-width:0}   /* or the 1280-wide live view pushes the whole page sideways */
+@media(max-width:900px){main{grid-template-columns:1fr}}
+.box{background:#0b3d2e;border:3px dashed #ffe14d;padding:14px;margin-bottom:14px}
+.code{font-size:84px;font-weight:bold;letter-spacing:.2em;color:#ffe14d;text-align:center;font-family:monospace}
+.big{font-size:30px;font-weight:bold;color:#ffe14d;line-height:1.2}
+button{font:inherit;padding:12px 18px;border:0;border-radius:6px;background:#ffe14d;color:#12060a;font-weight:bold;cursor:pointer}
+button.quiet{background:#2a0d12;color:#fff3d6;border:1px solid #b31212;font-size:16px}
+.stage{width:100%;aspect-ratio:16/9;overflow:hidden;border:6px ridge #ffe14d;background:#0b3d2e;margin:0}
+.stage iframe{width:1280px;height:720px;border:0;transform-origin:0 0;display:block}
+.players{list-style:none;padding:0;margin:0}
+.players li{padding:6px 0;border-bottom:1px solid #1d5b47;display:flex;justify-content:space-between}
+.players .away{opacity:.4}
+.burst{background:#b31212;border-color:#fff;animation:shake .5s 4}
+.burst img{width:100%;display:block;margin-top:8px;border:3px solid #fff}
+@keyframes shake{25%{transform:translate(-6px,3px) rotate(-1deg)}75%{transform:translate(6px,-3px) rotate(1deg)}}
+small{color:#c9e8d6}
+#map{width:100%;display:block;background:#082d22;border:4px dashed #b31212}
+#map .light{fill:#ffe14d;filter:drop-shadow(0 0 4px #ffe14d);animation:twinkle 1.6s ease-in-out infinite alternate}
+#map .light.hit{fill:#fff;animation:pulse .5s ease-in-out infinite alternate}
+#map .light.boom{fill:#ff4d4d;filter:drop-shadow(0 0 8px #ff4d4d);animation:pulse .3s ease-in-out infinite alternate}
+#map text{font:bold 30px Georgia,serif;fill:#fff3d6;paint-order:stroke;stroke:#082d22;stroke-width:7px}
+@keyframes twinkle{from{opacity:.55}to{opacity:1}}
+@keyframes pulse{from{r:9}to{r:20}}
+input{font:inherit;width:100%;padding:12px;border:0;border-radius:6px;margin:8px 0}
+#pictures{margin-bottom:10px}
+#pictures button{background:#12060a;font-size:28px;padding:6px 9px;margin:0 4px 4px 0;border:2px solid transparent}
+#pictures button.on{border-color:#ffe14d;background:#b31212}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><h1>BURST</h1></header>
+<main>
+<div>
+  <div class="box" id="statusBox"><div class="big" id="status">...</div><small id="sub"></small></div>
+  <div class="stage"><iframe id="tree" sandbox="allow-scripts" src="/tree/" title="the live piñata"></iframe></div>
+  <div class="box" id="lastBox" hidden style="margin-top:14px"></div>
+</div>
+<div>
+  <div class="box" id="closed" hidden>
+    <div class="big">No party yet</div>
+    <p><small>Opening a room hangs a fresh piñata and gives you a code for your friends. While a room is open, the AI stops playing alone.</small></p>
+    <input id="sign" maxlength="28" placeholder="What are we celebrating? Happy Birthday Maya" autocomplete="off">
+    <div id="pictures"></div>
+    <button id="open">Open a room</button>
+  </div>
+  <div class="box" id="opened" hidden>
+    <small>Go to <b id="where"></b> and type</small>
+    <div class="code" id="code"></div>
+    <ul class="players" id="players"></ul>
+    <p><small id="roomInfo"></small></p>
+    <button class="quiet" id="skip">Skip this player</button>
+    <button class="quiet" id="close">Close the room</button>
+  </div>
+  <div class="box" id="mapBox" hidden>
+    <svg id="map" viewBox="0 0 720 290" role="img" aria-label="a knitted map of the world with a light for each player"></svg>
+    <small id="mapNote"></small>
+  </div>
+  <p class="box" id="denied" hidden>This is not the host link. Open the full link you were given, the one with the long secret after the #.</p>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// The secret sits after the # in the address, so the browser never sends it as part of a page address.
+const key = location.hash.slice(1);
+let lastSeen = 0;
+// The check judges the page on a 1280 by 720 screen. Show exactly that picture, shrunk to fit.
+function fitStages() { document.querySelectorAll('.stage').forEach(s => { const f = s.querySelector('iframe'); if (f) f.style.transform = 'scale(' + s.clientWidth / 1280 + ')'; }); }
+addEventListener('resize', fitStages);
+fitStages();
+
+async function call(path, post) {
+  const r = await fetch(path, {method: post ? 'POST' : 'GET', headers: {'X-Burst-Host': key, 'Content-Type': 'application/json'},
+                               body: post ? JSON.stringify(post === true ? {} : post) : undefined});
+  return {ok: r.ok, status: r.status, data: await r.json().catch(() => ({}))};
+}
+$('open').onclick = async () => { $('open').disabled = true; $('open').textContent = 'Hanging a fresh piñata...'; await call('/api/host/open', {sign: $('sign').value, picture: picture}); $('open').disabled = false; $('open').textContent = 'Open a room'; tick(); };
+// The picture in the middle of the page. An empty sign with the tree is the plain Christmas page.
+const PICTURES = {tree: '🎄', cake: '🎂', party: '🎉', fireworks: '🎆', heart: '💖', baby: '🍼', house: '🏡', cap: '🎓', rings: '💍', trophy: '🏆'};
+let picture = 'tree';
+$('pictures').innerHTML = Object.keys(PICTURES).map(k => '<button type="button" data-k="' + k + '"' + (k === picture ? ' class="on"' : '') + '>' + PICTURES[k] + '</button>').join('');
+$('pictures').onclick = e => { const b = e.target.closest('button'); if (!b) return; picture = b.dataset.k;
+  $('pictures').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); };
+$('skip').onclick = async () => { await call('/api/host/skip', true); tick(); };
+$('close').onclick = async () => { if (confirm('Close the room for everyone?')) { await call('/api/host/close', true); tick(); } };
+
+// A knitted world: one stitch for every 5 degrees. Each row is the north edge of a band, then the land in it (west to east).
+const LAND = [
+ [85, [[-85,-65],[-55,-25]]], [80, [[-100,-70],[-60,-20],[12,25],[95,105]]],
+ [75, [[-125,-75],[-55,-20],[20,30],[55,60],[65,150]]], [70, [[-180,-170],[-165,-65],[-53,-22],[13,180]]],
+ [65, [[-165,-95],[-78,-62],[-50,-42],[-24,-14],[5,170]]], [60, [[-162,-155],[-135,-95],[-78,-60],[-6,-2],[8,18],[21,163]]],
+ [55, [[-130,-56],[-10,1],[4,140],[156,160]]], [50, [[-125,-53],[-4,140],[141,145]]],
+ [45, [[-124,-67],[-9,50],[53,132],[140,145]]], [40, [[-123,-76],[-9,11],[13,17],[20,49],[54,122],[126,129],[136,141]]],
+ [35, [[-118,-78],[-9,122],[130,136]]], [30, [[-115,-95],[-83,-80],[-14,122]]],
+ [25, [[-110,-97],[-84,-75],[-17,37],[38,59],[68,117],[120,122]]], [20, [[-105,-88],[-74,-66],[-17,39],[42,56],[73,86],[94,109],[120,122]]],
+ [15, [[-92,-83],[-17,51],[74,80],[98,109],[121,125]]], [10, [[-85,-60],[-13,48],[76,81],[98,103],[115,118],[122,126]]],
+ [5, [[-79,-50],[-9,45],[97,104],[109,118],[120,128]]], [0, [[-80,-48],[9,42],[100,105],[110,117],[119,123],[131,150]]],
+ [-5, [[-80,-35],[12,40],[106,114],[138,150]]], [-10, [[-77,-37],[13,40],[48,50],[130,137],[142,144]]],
+ [-15, [[-73,-39],[12,40],[44,50],[122,146]]], [-20, [[-70,-41],[14,35],[43,48],[114,150]]],
+ [-25, [[-71,-48],[15,33],[114,153]]], [-30, [[-72,-51],[18,30],[115,152]]], [-35, [[-73,-57],[140,150],[174,178]]],
+ [-40, [[-74,-63],[145,148],[168,174]]], [-45, [[-75,-66],[167,170]]], [-50, [[-74,-67]]]];
+const spot = (lat, lon) => [(lon + 180) * 2, (85 - lat) * 2];     // 2 pixels for each degree
+let stitches = '';
+LAND.forEach(([north, ranges]) => {
+  for (let c = 0; c < 72; c++) {
+    const west = -180 + c * 5;
+    if (ranges.some(([a, b]) => Math.min(b, west + 5) - Math.max(a, west) >= 2)) {
+      const [x, y] = spot(north, west);
+      stitches += '<rect x="' + (x + 1) + '" y="' + (y + 1) + '" width="8" height="8" rx="2" fill="' + ((c + north / 5) % 2 ? '#1f8a5b' : '#17724a') + '"/>';
+    }
+  }
+});
+function drawMap(v) {
+  const placed = v.players.filter(p => p.place);
+  $('mapBox').hidden = !placed.length;
+  if (!placed.length) return;
+  const last = v.last || {};
+  $('map').innerHTML = stitches + placed.map((p, i) => {
+    const [x, y] = spot(p.place.lat, p.place.lon);
+    const kind = p.name === last.player ? (last.kind === 'burst' ? ' boom' : ' hit') : '';
+    const left = x > 560;      // names near the right edge are written to the left of the light
+    return '<circle class="light' + kind + '" cx="' + x + '" cy="' + y + '" r="10"/>' +
+      '<text x="' + (left ? x - 16 : x + 16) + '" y="' + (y + (i % 2 ? 34 : -8)) + '"' + (left ? ' text-anchor="end"' : '') + '>' + esc(p.name) + '</text>';
+  }).join('');
+  $('mapNote').textContent = (v.cities || []).map(c => c.city + ' has burst it ' + c.bursts + (c.bursts === 1 ? ' time' : ' times')).join(' · ');
+}
+
+function memoryLine(m) {
+  if (!m || !m.seen) return '';
+  return '<p><small>🔮 The memory had seen ' + esc(m.seen) + ' things like it. ' + esc(m.burst) + ' of them burst.</small></p>';
+}
+function drawLast(l) {
+  const box = $('lastBox');
+  if (!l) { box.hidden = true; return; }
+  box.hidden = false; box.className = 'box' + (l.kind === 'burst' ? ' burst' : '');
+  if (l.kind === 'burst')
+    box.innerHTML = '<div class="big">💥 BURST! ' + esc(l.player) + ' wins the round!</div><p>' + esc(l.player) + ' asked for “' + esc(l.wish) +
+      '”. The AI built “' + esc(l.name) + '” and ' + esc(l.reason) + '. It had survived ' + esc(l.survived) + ' hits.</p>' +
+      (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page when it burst" onerror="this.remove()">' : '') +
+      '<p><small>The whole computer went back in time in ' + esc(l.restore_s) + ' s.</small></p>' + memoryLine(l.memory);
+  else if (l.kind === 'hit')
+    box.innerHTML = '<b>✅ Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. The AI built “' + esc(l.name) + '”.' + memoryLine(l.memory);
+  else box.innerHTML = '<b>🤷 No hit.</b> ' + esc(l.why);
+}
+
+async function tick() {
+  let r;
+  try { r = await call('/api/host/room'); } catch (e) { return; }
+  if (r.status === 403) { $('denied').hidden = false; $('closed').hidden = true; $('opened').hidden = true; $('status').textContent = 'Host link needed'; return; }
+  const v = r.data;
+  $('closed').hidden = !!v.open; $('opened').hidden = !v.open;
+  if (!v.open) { $('status').textContent = 'The AI is playing alone'; $('sub').textContent = ''; drawLast(null); $('mapBox').hidden = true; return; }
+  $('where').textContent = location.host + '/play'; $('code').textContent = v.code;
+  let status;
+  if (v.status === 'working' && v.building) status = '🔨 The AI is building ' + v.building.player + '’s wish: “' + v.building.wish + '”';
+  else if (v.turn_name) status = '🎯 ' + v.turn_name + ', it is your turn!';
+  else status = 'Waiting for players to join...';
+  $('status').textContent = status;
+  $('sub').textContent = v.picture + ' ' + v.sign + ' · Round ' + v.round + ' · ' + v.hits + ' hit' + (v.hits === 1 ? '' : 's') + ' so far';
+  $('players').innerHTML = v.players.map(p => '<li class="' + (p.here ? '' : 'away') + '"><span>' + (p.turn ? '👉 ' : '') + esc(p.name) + (p.city ? ' <small>· ' + esc(p.city) + '</small>' : '') +
+    '</span><span>' + '🏆'.repeat(Math.min(p.wins, 8)) + (p.wins ? ' ' + p.wins : '') + '</span></li>').join('') || '<li><small>Nobody yet</small></li>';
+  $('roomInfo').textContent = v.wishes_left + ' wishes left · closes in ' + v.minutes_left + ' min';
+  drawLast(v.last);
+  drawMap(v);
+  // Show the new page only after the check has passed it. A page that burst is never shown live.
+  if (v.last && v.last.t !== lastSeen) { lastSeen = v.last.t; $('tree').src = '/tree/?t=' + Date.now(); }
+}
+tick(); setInterval(tick, 2000);
+</script>
+</body>
+</html>

@@ -1,0 +1,339 @@
+"""The party room. Runs inside the Keeper's web server.
+
+One room at a time. No accounts: a 4-letter code lets friends in, and the host
+has one secret link. Friends take turns typing a wish. The AI builds it into
+the live page. Whoever makes the page burst wins the round.
+
+Only people in the room can make the AI work. The public show page cannot.
+"""
+import hmac
+import json
+import os
+import secrets
+import subprocess
+import sys
+import threading
+import time
+
+import memory
+import places
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, "data")
+ROOM = os.path.join(DATA, "room.json")
+HOST_KEY = os.path.join(DATA, "host.key")
+STATE = os.path.join(DATA, "state.json")
+
+LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ"   # no I, L or O: they look like 1 and 0
+ROOM_HOURS = 2
+MAX_PLAYERS = 8
+SIGN_CHARS = 28          # the sign must fit on one line of the page
+PICTURES = {"tree": "\U0001F384", "cake": "\U0001F382", "party": "\U0001F389", "fireworks": "\U0001F386",
+            "heart": "\U0001F496", "baby": "\U0001F37C", "house": "\U0001F3E1", "cap": "\U0001F393",
+            "rings": "\U0001F48D", "trophy": "\U0001F3C6"}
+MAX_HINTS = 240          # questions one party may ask the memory (3 per wish)
+MAX_WISHES = 80          # a cap on what one party can spend on the AI
+WISH_CHARS = 200
+AWAY_AFTER = 15          # seconds without a sign of life before a player is skipped
+
+LOCK = threading.RLock()
+bad_joins = []
+
+
+class Refused(Exception):
+    """Something a player asked for is not allowed. The message is shown to them."""
+
+
+def host_key():
+    """The host's secret. Made once, kept on the Keeper only."""
+    os.makedirs(DATA, exist_ok=True)
+    if not os.path.exists(HOST_KEY):
+        with open(HOST_KEY, "w") as f:
+            f.write(secrets.token_urlsafe(18))
+        os.chmod(HOST_KEY, 0o600)
+    return open(HOST_KEY).read().strip()
+
+
+def is_host(key):
+    return bool(key) and hmac.compare_digest(key, host_key())
+
+
+def load():
+    try:
+        return json.load(open(ROOM, encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def save(room):
+    tmp = ROOM + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(room, f, indent=1)
+    os.replace(tmp, ROOM)
+
+
+def is_open(room):
+    return bool(room) and room.get("open") and time.time() < room["closes"]
+
+
+def game():
+    """The score the Keeper keeps for every round, party or not."""
+    try:
+        s = json.load(open(STATE, encoding="utf-8"))
+        bursts = {}
+        for e in s["events"]:
+            if e.get("city") and not e["ok"]:
+                bursts[e["city"]] = bursts.get(e["city"], 0) + 1
+        top = sorted(bursts.items(), key=lambda kv: -kv[1])[:5]
+        return {"round": s["round"], "hits": s["hits"], "record": s["record"],
+                "cities": [{"city": c, "bursts": n} for c, n in top]}
+    except Exception:
+        return {"round": 1, "hits": 0, "record": 0}
+
+
+def run_turn(*args):
+    r = subprocess.run([sys.executable, os.path.join(HERE, "turn.py"), *args],
+                       capture_output=True, text=True, timeout=420)
+    with open(os.path.join(DATA, "turn.log"), "a", encoding="utf-8") as log:   # same log as the AI's own turns
+        log.write(r.stdout + r.stderr)
+    return r
+
+
+# ---- the host -----------------------------------------------------------
+
+def open_room(sign=None, picture=None):
+    """Start a party. The piñata is rewound first, so the party gets a fresh one.
+
+    The host may say what the party celebrates. Those words go on the sign, and they are what must stay readable.
+    """
+    with LOCK:
+        room = load()
+        if is_open(room):
+            return room
+        sign = " ".join("".join(c for c in (sign or "") if c.isprintable() and c not in "<>").split())[:SIGN_CHARS]
+        picture = picture if picture in PICTURES else "tree"
+        run_turn("--reset", "round ended early: a party started")
+        if sign and (sign, picture) != ("Merry Christmas", "tree"):
+            if run_turn("--dress", sign, "--emoji", PICTURES[picture]).returncode != 0:
+                sign = ""                      # the tree could not be dressed: the party plays on the Christmas page
+        else:
+            sign = ""
+        room = {"open": True, "code": "".join(secrets.choice(LETTERS) for _ in range(4)),
+                "sign": sign or "Merry Christmas", "picture": PICTURES[picture if sign else "tree"], "dressed": bool(sign),
+                "opened": time.time(), "closes": time.time() + ROOM_HOURS * 3600,
+                "players": [], "turn": 0, "status": "idle", "building": None,
+                "last": None, "wishes_used": 0}
+        save(room)
+        return room
+
+
+def close_room():
+    with LOCK:
+        room = load()
+        if room:
+            was_dressed = room.get("open") and room.get("dressed")
+            room["open"] = False
+            save(room)
+            if was_dressed:    # put the Christmas tree back, without making the host wait
+                threading.Thread(target=run_turn, args=("--undress",), daemon=True).start()
+
+
+def skip():
+    """The host passes over the player whose turn it is. For someone who wandered off."""
+    with LOCK:
+        room = load()
+        if not is_open(room):
+            raise Refused("The room is closed.")
+        if room["status"] != "idle":
+            raise Refused("Wait: the AI is still building.")
+        current = whose_turn(room)
+        if current:
+            room["turn"] = (room["players"].index(current) + 1) % len(room["players"])
+            save(room)
+
+
+# ---- the players --------------------------------------------------------
+
+def locate(player_id, city):
+    """Find the player's city on the map. Runs beside the join, so joining never waits for it."""
+    place = places.find(city)
+    with LOCK:
+        room = load()
+        me = next((p for p in (room or {}).get("players", []) if p["id"] == player_id), None)
+        if me:
+            if place:
+                me["city"], me["place"] = place["name"], {k: place[k] for k in ("lat", "lon", "tz")}
+            else:
+                me["city"] = ""      # not a place we could find: no light on the map
+            save(room)
+
+
+def join(code, name, city=None):
+    with LOCK:
+        now = time.time()
+        bad_joins[:] = [t for t in bad_joins if now - t < 60]
+        if len(bad_joins) >= 20:
+            raise Refused("Too many wrong codes. Wait a minute.")
+        room = load()
+        if not is_open(room) or (code or "").strip().upper() != room["code"]:
+            bad_joins.append(now)
+            raise Refused("That code does not open a room.")
+        name = " ".join("".join(c for c in (name or "") if c.isprintable()).split())[:16]
+        if not name:
+            raise Refused("Type a name first.")
+        if len(room["players"]) >= MAX_PLAYERS:
+            raise Refused("The room is full.")
+        taken = {p["name"].lower() for p in room["players"]}
+        base, n = name, 2
+        while name.lower() in taken:
+            name = "%s %d" % (base[:13], n)
+            n += 1
+        player = {"id": secrets.token_urlsafe(12), "name": name, "seen": now, "wins": 0}
+        city = places.clean(city)
+        if city:
+            player["city"] = city
+        room["players"].append(player)
+        save(room)
+    if city:
+        threading.Thread(target=locate, args=(player["id"], city), daemon=True).start()
+    return {"token": player["id"], "name": name}
+
+
+def here(player):
+    return time.time() - player["seen"] < AWAY_AFTER
+
+
+def whose_turn(room):
+    """The next player in line who is still here. Players who left are skipped."""
+    players = room["players"]
+    for step in range(len(players)):
+        p = players[(room["turn"] + step) % len(players)]
+        if here(p):
+            return p
+    return None
+
+
+def describe(room, me=None):
+    """What a phone or the host screen needs to draw the room."""
+    current = whose_turn(room) if room["status"] == "idle" else None
+    out = {"open": True, "status": room["status"], "building": room["building"], "last": room["last"],
+           "turn_name": current["name"] if current else None,
+           "your_turn": bool(me and current and current["id"] == me["id"]),
+           "you": me["name"] if me else None,
+           "players": [{"name": p["name"], "wins": p["wins"], "here": here(p), "city": p.get("city", ""),
+                        "place": p.get("place"),
+                        "turn": bool(current and current["id"] == p["id"])} for p in room["players"]],
+           "memory": bool(memory.base()), "sign": room.get("sign", "Merry Christmas"), "picture": room.get("picture", ""),
+           "wishes_left": MAX_WISHES - room["wishes_used"],
+           "minutes_left": max(0, int((room["closes"] - time.time()) / 60))}
+    out.update(game())
+    return out
+
+
+def view(token):
+    """A player's phone asks what is going on. This also counts as a sign of life."""
+    with LOCK:
+        room = load()
+        if not is_open(room):
+            return None
+        me = next((p for p in room["players"] if p["id"] == token), None)
+        if not me:
+            return None
+        me["seen"] = time.time()
+        save(room)
+        return describe(room, me)
+
+
+def host_view():
+    with LOCK:
+        room = load()
+        if not is_open(room):
+            return {"open": False}
+        out = describe(room)
+        out["code"] = room["code"]
+        return out
+
+
+def wish(token, text):
+    """A player's turn: they say what to add, and the AI starts building it."""
+    with LOCK:
+        room = load()
+        if not is_open(room):
+            raise Refused("The room is closed.")
+        me = next((p for p in room["players"] if p["id"] == token), None)
+        if not me:
+            raise Refused("You are not in this room.")
+        me["seen"] = time.time()
+        if room["status"] != "idle":
+            raise Refused("Wait: the AI is still building.")
+        current = whose_turn(room)
+        if not current or current["id"] != me["id"]:
+            raise Refused("It is not your turn.")
+        text = " ".join("".join(c for c in (text or "") if c.isprintable()).split())[:WISH_CHARS]
+        if not text:
+            raise Refused("Say what to add first.")
+        if room["wishes_used"] >= MAX_WISHES:
+            raise Refused("This party has used all its wishes.")
+        room["wishes_used"] += 1
+        room["status"] = "working"
+        room["building"] = {"player": me["name"], "wish": text, "t": time.time()}
+        save(room)
+    threading.Thread(target=play, args=(me["id"], me["name"], text, me.get("city", "")), daemon=True).start()
+
+
+def hint(token, text):
+    """Before hitting, the player whose turn it is may ask the piñata's memory about a wish."""
+    with LOCK:
+        room = load()
+        if not is_open(room):
+            raise Refused("The room is closed.")
+        me = next((p for p in room["players"] if p["id"] == token), None)
+        if not me:
+            raise Refused("You are not in this room.")
+        current = whose_turn(room) if room["status"] == "idle" else None
+        if not current or current["id"] != me["id"]:
+            raise Refused("It is not your turn.")
+        text = " ".join("".join(c for c in (text or "") if c.isprintable()).split())[:WISH_CHARS]
+        if not text:
+            raise Refused("Say what to add first.")
+        now = time.time()
+        if room.get("hints_used", 0) >= MAX_HINTS or now - me.get("asked", 0) < 2:
+            raise Refused("The memory needs a rest. Just hit it!")
+        me["asked"] = me["seen"] = now
+        room["hints_used"] = room.get("hints_used", 0) + 1
+        save(room)
+    return memory.odds(text) or {"seen": 0, "burst": 0, "like": []}
+
+
+def play(player_id, name, text, city=""):
+    """Runs one real turn for a wish, then writes down what happened."""
+    started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    last = {"kind": "miss", "player": name, "wish": text, "t": time.time(),
+            "why": "The AI could not build that. Try again."}
+    try:
+        run_turn("--wish", text, "--player", name, *(["--city", city] if city else []))
+        events = json.load(open(STATE, encoding="utf-8"))["events"]
+        mine = [e for e in events if e.get("player") == name and e.get("wish") == text and e["t"] >= started]
+        if mine:
+            e = mine[-1]
+            last = {"kind": "hit" if e["ok"] else "burst", "player": name, "wish": text, "t": time.time(),
+                    "name": e["name"], "hit": e["hit"], "round": e["round"], "reason": e.get("reason", ""),
+                    "shot": e.get("shot", ""), "restore_s": e.get("restore_s"), "survived": e.get("survived"),
+                    "memory": e.get("memory"), "city": city}
+    except Exception as e:
+        last["why"] = "Something went wrong on the Keeper. Try again."
+        print("party turn failed:", repr(e)[:200], flush=True)
+    with LOCK:
+        room = load()
+        if room:
+            players = room["players"]
+            index = next((i for i, p in enumerate(players) if p["id"] == player_id), None)
+            if index is not None:
+                if last["kind"] == "burst":
+                    players[index]["wins"] += 1     # the one who breaks it wins
+                if last["kind"] != "miss":
+                    room["turn"] = (index + 1) % len(players)   # a miss means the same player goes again
+            room["status"] = "idle"
+            room["building"] = None
+            room["last"] = last
+            save(room)
