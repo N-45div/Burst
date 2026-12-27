@@ -105,4 +105,5 @@ EOF""" % turn.SITE)
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import guests
+    sys.exit(guests.kept(main))      # test guests never stay in the real guest book

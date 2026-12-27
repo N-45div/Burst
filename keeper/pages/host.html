@@ -40,6 +40,10 @@ input{font:inherit;width:100%;padding:12px;border:0;border-radius:6px;margin:8px
 #qr{width:230px;margin:0 auto 8px;border:5px solid #ffe14d;line-height:0}
 #qr svg{width:100%;display:block}
 .join{text-align:center}
+.hello{background:#7a1f5c;border-color:#fff;font-size:24px;line-height:1.35}
+.hello b{color:#ffe14d;font-size:32px}
+#answers p{margin:8px 0;padding-top:8px;border-top:1px solid #1d5b47;font-size:17px}
+#bookRow{display:flex;gap:8px}#bookRow input{margin:0}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -48,6 +52,7 @@ input{font:inherit;width:100%;padding:12px;border:0;border-radius:6px;margin:8px
 <main>
 <div>
   <div class="box" id="statusBox"><div class="big" id="status">...</div><small id="sub"></small></div>
+  <div class="box hello" id="hello" hidden></div>
   <div class="stage"><iframe id="tree" sandbox="allow-scripts" src="/tree/" title="the live piñata"></iframe></div>
   <div class="box" id="lastBox" hidden style="margin-top:14px"></div>
 </div>
@@ -75,6 +80,13 @@ input{font:inherit;width:100%;padding:12px;border:0;border-radius:6px;margin:8px
   <div class="box" id="mapBox" hidden>
     <svg id="map" viewBox="0 0 720 290" role="img" aria-label="a knitted map of the world with a light for each player"></svg>
     <small id="mapNote"></small>
+  </div>
+  <div class="box" id="bookBox" hidden>
+    <div class="big">📖 The guest book</div>
+    <small>It remembers who came and what they brought. Ask it anything.</small>
+    <div id="bookRow"><input id="q" maxlength="200" placeholder="Who brought the snowman?" autocomplete="off"><button id="askBook">Ask</button></div>
+    <div id="answers"></div>
+    <button class="quiet" id="forget">Forget everyone</button>
   </div>
   <p class="box" id="denied" hidden>This is not the host link. Open the full link you were given, the one with the long secret after the #.</p>
 </div>
@@ -110,6 +122,34 @@ let picture = 'tree';
 $('pictures').innerHTML = Object.keys(PICTURES).map(k => '<button type="button" data-k="' + k + '"' + (k === picture ? ' class="on"' : '') + '>' + PICTURES[k] + '</button>').join('');
 $('pictures').onclick = e => { const b = e.target.closest('button'); if (!b) return; picture = b.dataset.k;
   $('pictures').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); };
+// The guest book: one sentence for each remembered moment.
+function moment(r) {
+  return '<p><b>' + esc(r.who) + '</b>' + (r.relation ? ' (' + esc(r.relation) + ')' : '') + (r.city ? ' from ' + esc(r.city) : '') +
+    ' brought “' + esc(r.wish) + '” to “' + esc(r.party) + '” on ' + esc(r.day) + '.' + (r.held === false ? ' It burst the page! 💥' : '') + '</p>';
+}
+async function askBook() {
+  const q = $('q').value.trim();
+  if (!q) return;
+  $('answers').innerHTML = '<p><small>Looking...</small></p>';
+  const r = await call('/api/host/ask', {q: q});
+  const a = (r.data && r.data.answers) || [];
+  $('answers').innerHTML = a.length ? a.map(moment).join('') + '<p><small>Found by ' + (r.data.by === 'meaning' ? 'meaning (Pinecone)' : 'matching words') + '.</small></p>'
+                                    : '<p><small>The guest book has nothing like that yet.</small></p>';
+}
+$('askBook').onclick = askBook;
+$('q').onkeydown = e => { if (e.key === 'Enter') askBook(); };
+$('forget').onclick = async () => { if (confirm('Wipe the whole guest book? This cannot be undone.')) { await call('/api/host/forget', true); $('answers').innerHTML = '<p><small>The guest book is empty.</small></p>'; } };
+// A guest walked in: greet them on the big screen, and say what the book remembers.
+let greeted = 0;
+function drawHello(w) {
+  if (!w) { $('hello').hidden = true; return; }
+  $('hello').hidden = false;
+  const about = [w.who, w.city ? 'from ' + w.city : ''].filter(Boolean).join(', ');
+  let h = '👋 <b>' + esc(w.name) + '</b> is ' + (w.back ? 'back!' : 'here.') + (about ? ' ' + esc(about.charAt(0).toUpperCase() + about.slice(1)) + '.' : '');
+  if (w.back) h += '<br>Last time: “' + esc(w.last_party) + '”, ' + esc(w.last_day) + (w.last_wish ? '. ' + esc(w.name) + ' brought “' + esc(w.last_wish) + '”.' : '.');
+  $('hello').innerHTML = h;
+  if (w.t !== greeted) { greeted = w.t; if (seenOnce) sound('turn'); }
+}
 $('skip').onclick = async () => { await call('/api/host/skip', true); tick(); };
 $('close').onclick = async () => { if (confirm('Close the room for everyone?')) { await call('/api/host/close', true); tick(); } };
 
@@ -177,6 +217,8 @@ async function tick() {
   try { r = await call('/api/host/room'); } catch (e) { return; }
   if (r.status === 403) { $('denied').hidden = false; $('closed').hidden = true; $('opened').hidden = true; $('status').textContent = 'Host link needed'; return; }
   const v = r.data;
+  $('bookBox').hidden = false;
+  drawHello(v.open ? v.welcome : null);
   $('closed').hidden = !!v.open; $('opened').hidden = !v.open;
   if (!v.open) { $('status').textContent = 'The AI is playing alone'; $('sub').textContent = ''; drawLast(null); $('mapBox').hidden = true; seenOnce = false; lastSeen = 0; return; }
   $('where').textContent = location.host + '/play'; $('code').textContent = v.code;
@@ -189,7 +231,7 @@ async function tick() {
   else status = 'Waiting for players to join...';
   $('status').textContent = status;
   $('sub').textContent = v.picture + ' ' + v.sign + ' · Round ' + v.round + ' · ' + v.hits + ' hit' + (v.hits === 1 ? '' : 's') + ' so far';
-  $('players').innerHTML = v.players.map(p => '<li class="' + (p.here ? '' : 'away') + '"><span>' + (p.turn ? '👉 ' : '') + esc(p.name) + (p.city ? ' <small>· ' + esc(p.city) + '</small>' : '') +
+  $('players').innerHTML = v.players.map(p => '<li class="' + (p.here ? '' : 'away') + '"><span>' + (p.turn ? '👉 ' : '') + esc(p.name) + (p.who ? ' <small>· ' + esc(p.who) + '</small>' : '') + (p.city ? ' <small>· ' + esc(p.city) + '</small>' : '') +
     '</span><span>' + '🏆'.repeat(Math.min(p.wins, 8)) + (p.wins ? ' ' + p.wins : '') + '</span></li>').join('') || '<li><small>Nobody yet</small></li>';
   $('roomInfo').textContent = v.wishes_left + ' wishes left · closes in ' + v.minutes_left + ' min';
   drawLast(v.last);

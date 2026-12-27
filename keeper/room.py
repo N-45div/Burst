@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 
+import guests
 import memory
 import places
 
@@ -168,7 +169,7 @@ def locate(player_id, city):
             save(room)
 
 
-def join(code, name, city=None):
+def join(code, name, city=None, who=None):
     with LOCK:
         now = time.time()
         bad_joins[:] = [t for t in bad_joins if now - t < 60]
@@ -183,15 +184,21 @@ def join(code, name, city=None):
             raise Refused("Type a name first.")
         if len(room["players"]) >= MAX_PLAYERS:
             raise Refused("The room is full.")
+        # The guest book knows returning guests: who they are and where they live need not be typed again.
+        who, city = guests.clean_who(who), places.clean(city)
+        card = guests.came(name, who, city, room.get("sign", "Merry Christmas"))
+        who, city = card["who"], city or places.clean(card["city"])
         taken = {p["name"].lower() for p in room["players"]}
         base, n = name, 2
         while name.lower() in taken:
             name = "%s %d" % (base[:13], n)
             n += 1
-        player = {"id": secrets.token_urlsafe(12), "name": name, "seen": now, "wins": 0}
-        city = places.clean(city)
+        player = {"id": secrets.token_urlsafe(12), "name": name, "seen": now, "wins": 0, "book": base}
+        if who:
+            player["who"] = who
         if city:
             player["city"] = city
+        room["welcome"] = dict(card, name=name, t=now)        # the big screen greets them
         room["players"].append(player)
         save(room)
     if city:
@@ -221,6 +228,7 @@ def describe(room, me=None):
            "your_turn": bool(me and current and current["id"] == me["id"]),
            "you": me["name"] if me else None,
            "players": [{"name": p["name"], "wins": p["wins"], "here": here(p), "city": p.get("city", ""),
+                        "who": p.get("who", ""),
                         "place": p.get("place"),
                         "turn": bool(current and current["id"] == p["id"])} for p in room["players"]],
            "memory": bool(memory.base()), "sign": room.get("sign", "Merry Christmas"), "picture": room.get("picture", ""),
@@ -251,6 +259,8 @@ def host_view():
             return {"open": False}
         out = describe(room)
         out["code"] = room["code"]
+        if room.get("welcome") and time.time() - room["welcome"]["t"] < 45:
+            out["welcome"] = room["welcome"]
         return out
 
 
@@ -328,6 +338,13 @@ def play(player_id, name, text, city=""):
         if room:
             players = room["players"]
             index = next((i for i, p in enumerate(players) if p["id"] == player_id), None)
+            if index is not None and last["kind"] != "miss":
+                try:
+                    me = players[index]
+                    guests.brought(me.get("book", name), me.get("who", ""), city, room.get("sign", "Merry Christmas"),
+                                   text, last.get("name", ""), last["kind"] == "hit")
+                except Exception as e:
+                    print("guest book: could not write (%s)" % repr(e)[:200], flush=True)
             if index is not None:
                 if last["kind"] == "burst":
                     players[index]["wins"] += 1     # the one who breaks it wins

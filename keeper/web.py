@@ -12,6 +12,7 @@ import os
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import guests
 import room
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -200,12 +201,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(400, {"error": "That request could not be read."})
         try:
             if path == "/api/join":
-                return self.json(200, room.join(body.get("code"), body.get("name"), body.get("city")))
+                return self.json(200, room.join(body.get("code"), body.get("name"), body.get("city"), body.get("who")))
             if path == "/api/hint":
                 return self.json(200, room.hint(self.headers.get("X-Burst-Token", ""), body.get("wish")))
             if path == "/api/wish":
                 room.wish(self.headers.get("X-Burst-Token", ""), body.get("wish"))
                 return self.json(200, {"ok": True})
+            if path in ("/api/host/ask", "/api/host/forget"):
+                if not room.is_host(self.headers.get("X-Burst-Host", "")):
+                    return self.json(403, {"error": "That is not the host link."})
+                if path.endswith("ask"):
+                    return self.json(200, guests.ask(str(body.get("q") or "")))
+                return self.json(200, {"forgotten": guests.forget_all()})
             if path in ("/api/host/open", "/api/host/close", "/api/host/skip"):
                 if not room.is_host(self.headers.get("X-Burst-Host", "")):
                     return self.json(403, {"error": "That is not the host link."})

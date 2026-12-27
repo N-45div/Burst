@@ -39,8 +39,9 @@ small{color:#c9e8d6}
     <div class="big">Join the party</div>
     <input id="code" placeholder="Room code" maxlength="4" autocomplete="off" autocapitalize="characters">
     <input id="name" placeholder="Your name" maxlength="16" autocomplete="off">
+    <input id="who" placeholder="Who are you to them? Granddaughter, neighbour..." maxlength="24" autocomplete="off">
     <input id="city" placeholder="Your city (if you like)" maxlength="30" autocomplete="off">
-    <small>Only the city, for the party map. Never your address.</small>
+    <small>First name and city only. Never your address. The party's guest book remembers you for next time.</small>
     <button id="join">Come in</button>
     <p class="err" id="doorErr"></p>
   </div>
@@ -94,7 +95,7 @@ async function call(path, body) {
 
 $('join').onclick = async () => {
   $('doorErr').textContent = '';
-  const r = await call('/api/join', {code: $('code').value, name: $('name').value, city: $('city').value});
+  const r = await call('/api/join', {code: $('code').value, name: $('name').value, city: $('city').value, who: $('who').value});
   if (!r.ok) { $('doorErr').textContent = r.data.error || 'That did not work.'; return; }
   token = r.data.token; localStorage.setItem('burst_token', token); tick();
 };
@@ -159,7 +160,7 @@ function draw(v) {
   $('wishBox').hidden = !(v.your_turn && v.status === 'idle');
   $('ask').hidden = !v.memory;
   $('players').innerHTML = v.players.map(p =>
-    '<li class="' + (p.here ? '' : 'away') + '"><span>' + (p.turn ? '👉 ' : '') + esc(p.name) + (p.name === v.you ? ' (you)' : '') + (p.city ? ' <small>· ' + esc(p.city) + '</small>' : '') +
+    '<li class="' + (p.here ? '' : 'away') + '"><span>' + (p.turn ? '👉 ' : '') + esc(p.name) + (p.name === v.you ? ' (you)' : '') + (p.who ? ' <small>· ' + esc(p.who) + '</small>' : '') + (p.city ? ' <small>· ' + esc(p.city) + '</small>' : '') +
     '</span><span>' + '🏆'.repeat(Math.min(p.wins, 8)) + (p.wins ? ' ' + p.wins : '') + '</span></li>').join('');
   $('roomInfo').textContent = v.wishes_left + ' wishes left · room closes in ' + v.minutes_left + ' min';
   drawLast(v.last);

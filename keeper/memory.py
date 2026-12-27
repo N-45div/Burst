@@ -10,7 +10,10 @@ Pinecone also makes the embeddings, so this file never handles a vector.
 Pinecone is reached through the Sprites connector, so no key is on this Sprite.
 With no Pinecone connection, everything here quietly does nothing. The game never waits on its memory.
 
-Usage: python3 memory.py status | setup | backfill | ask "falling snow"
+It has a second shelf, "people": who came to a party and what they brought. That one does keep
+first names, on purpose, so the host can ask "who brought the train?". See guests.py.
+
+Usage: python3 memory.py status | setup | backfill | ask "falling snow" | who "something cold"
 """
 import json
 import os
@@ -28,6 +31,8 @@ SPACE = "tree"                      # the namespace inside the index
 API_VERSION = "2026-10"             # the first version with search fusion
 CLOSEST = 6                         # how many past decorations one question looks at
 FIELDS = ["text", "name", "wish", "outcome", "reason", "by", "round", "hit"]
+PEOPLE = "people"                   # the namespace for who came and what they brought
+MOMENT_FIELDS = ["text", "who", "relation", "city", "party", "day", "wish", "built", "held"]
 
 _base = []
 
@@ -65,9 +70,9 @@ def call(method, path, body=None, timeout=10):
             return e.code, {"error": raw[:300].decode("utf-8", "replace")}
 
 
-def docs(path):
+def docs(path, space=SPACE):
     """Where the documents of our index live, behind the connector."""
-    return "/indexes/%s/namespaces/%s/documents/%s" % (INDEX, SPACE, path)
+    return "/indexes/%s/namespaces/%s/documents/%s" % (INDEX, space, path)
 
 
 def setup():
@@ -115,14 +120,14 @@ def remember(events):
     return saved
 
 
-def recall(text, top_k=CLOSEST):
-    """The past decorations closest to these words, by words and by meaning. Never raises."""
+def search(text, space, fields, must_have, top_k):
+    """The closest documents on one shelf, by words and by meaning. Never raises."""
     query = " ".join(re.sub(r"[^\w\s'-]", " ", text or "").split())[:300]
     if not base() or not query:
         return []
     try:
-        code, out = call("POST", docs("search"), {
-            "top_k": top_k, "include_fields": FIELDS,
+        code, out = call("POST", docs("search", space), {
+            "top_k": top_k, "include_fields": fields,
             "score_by": [{"type": "text", "fields": ["text"], "query": query},
                          {"type": "embed", "fields": ["text"], "query": query}],
             "fusion": {"type": "rrf"}}, timeout=8)
@@ -131,13 +136,44 @@ def recall(text, top_k=CLOSEST):
             return []
         found = []
         for m in out.get("matches") or []:
-            f = dict(m.get("fields") or {}, **{k: v for k, v in m.items() if k in FIELDS})
-            if f.get("name"):
-                found.append({k: f[k] for k in FIELDS if k in f and k != "text"})
+            f = dict(m.get("fields") or {}, **{k: v for k, v in m.items() if k in fields})
+            if f.get(must_have):
+                found.append({k: f[k] for k in fields if k in f and k != "text"})
         return found
     except Exception as e:
         print("memory: could not search (%s)" % repr(e)[:200], flush=True)
         return []
+
+
+def recall(text, top_k=CLOSEST):
+    """The past decorations closest to these words."""
+    return search(text, SPACE, FIELDS, "name", top_k)
+
+
+def remember_moment(m):
+    """Save one moment of a party: who came and what they brought. Returns 1 when saved. Never raises."""
+    if not base():
+        return 0
+    text = "%s%s%s came to the party \"%s\" on %s and asked for: %s. The AI built: %s. It %s." % (
+        m["who"], " (" + m["relation"] + ")" if m.get("relation") else "", " from " + m["city"] if m.get("city") else "",
+        m["party"], m["day"], m["wish"], m.get("built", ""), "held" if m.get("held") else "burst the page")
+    doc = {"_id": "m-%d-%s" % (int(time.time() * 1000), re.sub(r"\W", "", m["who"].lower())[:20]), "text": text[:700],
+           "who": m["who"][:40], "relation": (m.get("relation") or "")[:40], "city": (m.get("city") or "")[:40],
+           "party": m["party"][:60], "day": m["day"], "wish": m["wish"][:300], "built": (m.get("built") or "")[:120],
+           "held": bool(m.get("held"))}
+    try:
+        code, out = call("POST", docs("upsert", PEOPLE), {"documents": [doc]}, timeout=30)
+        if code in (200, 201, 202):
+            return 1
+        print("memory: could not save a moment (%s %s)" % (code, json.dumps(out)[:200]), flush=True)
+    except Exception as e:
+        print("memory: could not save a moment (%s)" % repr(e)[:200], flush=True)
+    return 0
+
+
+def moments(question, top_k=5):
+    """The party moments closest in meaning to a question, such as "who brought something cold?"."""
+    return search(question, PEOPLE, MOMENT_FIELDS, "who", top_k)
 
 
 def odds(text=None, found=None):
@@ -171,6 +207,9 @@ if __name__ == "__main__":
         for f in recall(" ".join(sys.argv[2:])):
             print("%-5s  %s%s" % (f.get("outcome"), f.get("name"), "  (asked: %s)" % f["wish"] if f.get("wish") else ""))
         print(json.dumps(odds(" ".join(sys.argv[2:]))), "in %.1f s" % (time.time() - started))
+    elif what == "who":
+        for m in moments(" ".join(sys.argv[2:])):
+            print(json.dumps(m))
     else:
         print("connected:", base())
         print(json.dumps(call("GET", "/indexes/" + INDEX))[:600])

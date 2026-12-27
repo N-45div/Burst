@@ -14,6 +14,14 @@ Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (
 4. The AI writes real code into the live page. A real browser then checks the page: does it load, is it fast, can the sign still be read?
 5. If the check fails, the page **bursts**. The whole computer is restored from a checkpoint in about 3 seconds, and proven clean.
 
+## The guest book
+
+Some people do not always remember who came last time. So the big screen does the remembering, kindly:
+
+> 👋 **Maya** is back! Granddaughter, from Pune. Last time: "Happy Birthday Rose". Maya brought "a snowman wearing sunglasses".
+
+A guest can say who they are when they join. The next time, a first name is enough. The host can ask the book things like "who brought the snowman?". It keeps a first name, what the guest says they are, a city and what they asked for. No family names, no addresses, no photos, nothing about health. One button wipes it.
+
 When no party is on, the AI plays alone on a Christmas tree, one decoration every 15 minutes.
 
 ![The host screen during a birthday party](docs/birthday-host.jpg)
@@ -35,7 +43,8 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 | `keeper/room.py`, `keeper/pages/` | The party room, the phone page and the host screen |
 | `keeper/pages/qr.js`, `sound.js` | A small QR code maker and the game sounds. No libraries, no audio files |
 | `keeper/places.py` | A typed city becomes a spot on the map |
-| `keeper/memory.py` | The Pinecone memory (not live yet) |
+| `keeper/guests.py` | The guest book: who came, who they are, what they brought |
+| `keeper/memory.py` | The Pinecone memory, for decorations and for people (not live yet) |
 | `keeper/*test.py` | Tests that run on the real Sprites, with the real AI |
 | `scripts/` | Small `curl` scripts that drive Sprites through the Sprites API |
 

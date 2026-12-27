@@ -62,6 +62,7 @@ def main():
                 page.goto(BASE + "/play")
                 page.fill("#code", code)
             page.fill("#name", name)
+            page.fill("#who", "granddaughter" if name == "Ada" else "")
             page.fill("#city", city)
             page.click("#join")
             page.wait_for_selector("#game:not([hidden])", timeout=8000)
@@ -71,7 +72,8 @@ def main():
         ben.wait_for_function("document.getElementById('status').textContent.includes('Ada')", timeout=8000)
         check("Ben's phone says Ada is choosing, with no wish box", ben.is_hidden("#wishBox"), ben.inner_text("#status"))
         host.wait_for_function("document.getElementById('players').textContent.includes('Ben')", timeout=8000)
-        check("the host screen lists both players", "Ada" in host.inner_text("#players"))
+        check("the host screen lists both players, and who Ada is", "Ada" in host.inner_text("#players") and "granddaughter" in host.inner_text("#players"))
+        check("the big screen greets the guest who just came in", host.is_visible("#hello") and "Ben" in host.inner_text("#hello"), host.inner_text("#hello")[:60])
         host.wait_for_function("document.querySelectorAll('#map .light').length === 2", timeout=45000)
         check("the host map has a light for each player's city", "Pune" in host.inner_text("#players"), host.inner_text("#players").replace("\n", " "))
 
@@ -98,6 +100,13 @@ def main():
         if kind == "hit":
             check("Ben's phone knocks when it is his turn, Ada's does not", "turn" in heard["ben"] and "turn" not in heard["ada"])
         check("the phones can make sound after one tap", ben.evaluate("audio && audio.state") == "running", str(ben.evaluate("audio && audio.state")))
+        import guests
+        gifts = [b["wish"] for b in guests.load().get("ada", {}).get("brought", [])]
+        check("the guest book wrote down what Ada brought", any("snowman" in g for g in gifts), str(gifts))
+        host.fill("#q", "who brought the snowman?")
+        host.click("#askBook")
+        host.wait_for_function("document.getElementById('answers').textContent.includes('Found by')", timeout=15000)
+        check("the host asks the guest book and gets Ada", "Ada" in host.inner_text("#answers"), host.inner_text("#answers")[:80].replace("\n", " "))
         ben.click("#peek")
         ben.wait_for_selector("#peekBox iframe", timeout=5000)
         ben.wait_for_timeout(2500)
@@ -115,4 +124,5 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    import guests
+    sys.exit(guests.kept(main))      # test guests never stay in the real guest book
