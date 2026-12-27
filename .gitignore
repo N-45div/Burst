@@ -1,0 +1,7 @@
+# Secrets. Never commit these.
+.env
+.env.*
+*.token
+__pycache__/
+# Private working notes. Never commit these.
+*.private.md
