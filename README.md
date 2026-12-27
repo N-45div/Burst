@@ -42,6 +42,7 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 | `keeper/check.py` | The check, in a real headless browser |
 | `keeper/room.py`, `keeper/pages/` | The party room, the phone page and the host screen |
 | `keeper/pages/qr.js`, `sound.js` | A small QR code maker and the game sounds. No libraries, no audio files |
+| `keeper/pages/look.css` | The look of every screen |
 | `keeper/places.py` | A typed city becomes a spot on the map |
 | `keeper/guests.py` | The guest book: who came, who they are, what they brought |
 | `keeper/memory.py` | The Pinecone memory, for decorations and for people (not live yet) |

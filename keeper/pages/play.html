@@ -3,71 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>BURST: play</title>
+<title>Burst: join the party</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link href="/look.css" rel="stylesheet">
 <style>
-*{box-sizing:border-box}
-body{margin:0;background:#12060a;color:#fff3d6;font-family:Georgia,serif;font-size:18px}
-header{padding:12px;text-align:center;background:repeating-linear-gradient(45deg,#b31212 0 14px,#0b3d2e 14px 28px)}
-h1{margin:0;font-size:44px;letter-spacing:.06em;color:#ffe14d;text-shadow:3px 3px 0 #000}
-main{max-width:520px;margin:0 auto;padding:14px}
-.box{background:#0b3d2e;border:3px dashed #ffe14d;padding:14px;margin:12px 0}
-.big{font-size:26px;font-weight:bold;color:#ffe14d;line-height:1.2}
-input,textarea,button{font:inherit;width:100%;padding:12px;border:0;border-radius:6px;margin-top:8px}
-textarea{height:86px;resize:none}
-button{background:#ffe14d;color:#12060a;font-weight:bold;font-size:22px;cursor:pointer}
-button:disabled{opacity:.5}
-button.quiet{background:#2a0d12;color:#fff3d6;font-size:16px;border:1px solid #b31212}
-.err{color:#ff9a9a;min-height:1.2em;margin:6px 0 0}
-.players{list-style:none;padding:0;margin:0}
-.players li{padding:6px 0;border-bottom:1px solid #1d5b47;display:flex;justify-content:space-between}
-.players .away{opacity:.4}
-.burst{background:#b31212;border-color:#fff;animation:shake .5s 4}
-.burst img{width:100%;display:block;margin-top:8px;border:3px solid #fff}
-@keyframes shake{25%{transform:translate(-6px,3px) rotate(-1deg)}75%{transform:translate(6px,-3px) rotate(1deg)}}
-.stage{width:100%;aspect-ratio:16/9;overflow:hidden;border:4px ridge #ffe14d;background:#0b3d2e;margin-top:8px}
-.stage iframe{width:1280px;height:720px;border:0;transform-origin:0 0;display:block}
-small{color:#c9e8d6}
-[hidden]{display:none!important}
+main{max-width:520px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:16px}
+section{display:flex;flex-direction:column;gap:16px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.invite h1{color:var(--sun);font-weight:700;font-size:34px;margin:4px 0}
+#code{border-color:var(--sun);color:var(--sun);font-family:'Fredoka',sans-serif;font-weight:700;font-size:30px;letter-spacing:.3em;text-transform:uppercase}
+#door label{margin-top:0}
+.field{display:flex;flex-direction:column}
+#sub{display:flex;flex-direction:column;font-weight:800;font-size:17px;line-height:1.3}
+#sub span{font-size:14px;font-weight:700;color:var(--muted)}
+#statusBox.mine{background:var(--sun);color:var(--ground)}
+#statusBox .big{font-weight:700;font-size:32px}
+#statusBox p{margin:4px 0 0;font-weight:700}
+#wishBox{display:flex;flex-direction:column;gap:10px}
+#wishBox label{margin:0}
+textarea{height:96px;resize:none;background:var(--panel);font-size:20px;font-weight:700}
+.ideas{display:flex;flex-wrap:wrap;gap:8px}
+.ideas button{border-radius:999px;min-height:44px;padding:0 14px;font-size:15px}
+button.wide{font-family:'Fredoka',sans-serif;font-size:24px;font-weight:700}
+button.quiet.wide{font-family:inherit;font-size:17px;min-height:52px}
+#hintOut{margin:0}
+#hintOut:has(small:empty){display:none}
+#lastBox{font-size:17px}
+#roomInfo{display:block;margin-top:10px}
 </style>
 </head>
 <body>
-<header><h1>BURST</h1></header>
 <main>
+<header class="top"><a class="brand" href="/">Burst</a><button class="quiet" id="mute"></button></header>
 
 <section id="door">
-  <div class="box">
-    <div class="big">Join the party</div>
-    <input id="code" placeholder="Room code" maxlength="4" autocomplete="off" autocapitalize="characters">
-    <input id="name" placeholder="Your name" maxlength="16" autocomplete="off">
-    <input id="who" placeholder="Who are you to them? Granddaughter, neighbour..." maxlength="24" autocomplete="off">
-    <input id="city" placeholder="Your city (if you like)" maxlength="30" autocomplete="off">
-    <small>First name and city only. Never your address. The party's guest book remembers you for next time.</small>
-    <button id="join">Come in</button>
-    <p class="err" id="doorErr"></p>
+  <div class="card invite">
+    <div class="label">You are invited</div>
+    <h1>Join the party</h1>
+    <div>Friends in different places decorate one page together, for a birthday, a new year, anything.</div>
   </div>
-  <p><small>Friends in different places decorate one page together, for a birthday, a new year, anything. Take turns telling the AI one thing to add. Nobody knows how much the page can take. Whoever makes it burst wins the round.</small></p>
+  <div class="field"><label for="code">Room code</label><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters"></div>
+  <div class="field"><label for="name">Your first name</label><input id="name" maxlength="16" autocomplete="off"></div>
+  <div class="field"><label for="who">Who are you to them?</label><input id="who" placeholder="Granddaughter, neighbour..." maxlength="24" autocomplete="off"></div>
+  <div class="field"><label for="city">Your city, if you like</label><input id="city" placeholder="For the party map" maxlength="30" autocomplete="off"></div>
+  <small>First name and city only. Never your address. The party's guest book remembers you for next time.</small>
+  <button id="join" class="wide">Join the party</button>
+  <p class="err" id="doorErr"></p>
+  <p class="muted">Take turns telling the AI one thing to add. Nobody knows how much the page can take. Whoever makes it burst wins the round.</p>
 </section>
 
 <section id="game" hidden>
-  <div class="box" id="statusBox"><div class="big" id="status">...</div><small id="sub"></small></div>
+  <div id="sub"></div>
+  <div class="card" id="statusBox"><h1 class="big" id="status">...</h1><p id="statusHelp" hidden>Ask for anything. The AI builds it on the page.</p></div>
 
-  <div class="box" id="wishBox" hidden>
-    <textarea id="wish" maxlength="200" placeholder="What should the AI add? A disco ball, a marching band, falling snow..."></textarea>
-    <button id="hit">Hit the piñata</button>
-    <button class="quiet" id="ask">🔮 Ask the piñata's memory first</button>
+  <div id="wishBox" hidden>
+    <label for="wish">Your wish</label>
+    <textarea id="wish" maxlength="200" placeholder="A disco ball, a marching band, falling snow..."></textarea>
+    <div class="ideas" id="ideas"><button class="quiet" type="button">balloons</button><button class="quiet" type="button">a dancing cat</button><button class="quiet" type="button">fireworks</button></div>
+    <button id="hit" class="go wide">Send my wish</button>
+    <button class="quiet wide" id="ask">Ask the memory first</button>
     <p id="hintOut"><small></small></p>
     <p class="err" id="wishErr"></p>
   </div>
 
-  <div class="box" id="lastBox" hidden></div>
+  <div class="card" id="lastBox" hidden></div>
 
-  <div class="box">
+  <div class="card">
     <ul class="players" id="players"></ul>
     <small id="roomInfo"></small>
   </div>
 
-  <button class="quiet" id="peek">Peek at the live piñata</button>
-  <button class="quiet" id="mute"></button>
+  <button class="quiet wide" id="peek">See the live page</button>
   <div id="peekBox"></div>
 </section>
 
@@ -113,55 +119,68 @@ $('ask').onclick = async () => {
   const r = await call('/api/hint', {wish: $('wish').value});
   if (!r.ok) { $('wishErr').textContent = r.data.error || 'That did not work.'; return; }
   const m = r.data, out = $('hintOut').firstChild;
-  if (!m.seen) { out.textContent = '🔮 The memory has nothing like that. You are the first.'; return; }
-  out.textContent = '🔮 The ' + m.seen + ' closest things it remembers: ' + m.burst + ' burst the tree, ' + (m.seen - m.burst) +
+  if (!m.seen) { out.textContent = 'The memory has nothing like that. You are the first.'; return; }
+  out.textContent = 'The ' + m.seen + ' closest things it remembers: ' + m.burst + ' burst the tree, ' + (m.seen - m.burst) +
     ' held. Closest: ' + m.like.map(x => x.name + ' (' + x.outcome + ')').join(', ') + '.';
 };
 
+// An idea button puts its words in the wish box. The player can still change them.
+$('ideas').onclick = e => { const b = e.target.closest('button'); if (b) { $('wish').value = b.textContent; $('wish').focus(); } };
+// One row in the list of players: a coloured dot with their first letter, who they are, and a short note.
+const DOTS = ['#FFD23F', '#6FE3BC', '#FF7A6B', '#9CC3FF'];
+const first = name => (Array.from(String(name || '?'))[0] || '?').toUpperCase();
+function playerRow(p, i, you) {
+  let about = [p.who, p.city].filter(Boolean).map(esc).join(' · ');
+  about = about.charAt(0).toUpperCase() + about.slice(1);
+  const note = p.turn ? (p.name === you ? 'Your turn' : 'Their turn') : !p.here ? 'Away' : p.wins ? p.wins + (p.wins === 1 ? ' burst' : ' bursts') : '';
+  return '<li class="' + (p.turn ? 'turn' : '') + (p.here ? '' : ' away') + '"><span class="dot" aria-hidden="true" style="background:' + DOTS[i % 4] + '">' + esc(first(p.name)) +
+    '</span><span class="who"><b>' + esc(p.name) + (p.name === you ? ' (you)' : '') + '</b>' + (about ? '<span>' + about + '</span>' : '') + '</span><span class="note">' + note + '</span></li>';
+}
+
 $('peek').onclick = () => { peeking = !peeking; drawPeek(true); };
 function drawPeek(force) {
-  $('peek').textContent = peeking ? 'Hide the live piñata' : 'Peek at the live piñata';
+  $('peek').textContent = peeking ? 'Hide the live page' : 'See the live page';
   if (!peeking) { $('peekBox').innerHTML = ''; return; }
   if (force || !$('peekBox').firstChild)
-    { $('peekBox').innerHTML = '<div class="stage"><iframe sandbox="allow-scripts" src="/tree/?t=' + Date.now() + '" title="the live piñata"></iframe></div>'; fitStages(); }
+    { $('peekBox').innerHTML = '<div class="stage"><iframe sandbox="allow-scripts" src="/tree/?t=' + Date.now() + '" title="the live page being decorated"></iframe></div>'; fitStages(); }
 }
 
 function memoryLine(m) {
   if (!m || !m.seen) return '';
-  return '<p><small>🔮 The memory had seen ' + esc(m.seen) + ' things like it. ' + esc(m.burst) + ' of them burst.</small></p>';
+  return '<p><small>The memory had seen ' + esc(m.seen) + ' things like it. ' + esc(m.burst) + ' of them burst.</small></p>';
 }
 function drawLast(l) {
   const box = $('lastBox');
   if (!l) { box.hidden = true; return; }
   box.hidden = false;
-  box.className = 'box' + (l.kind === 'burst' ? ' burst' : '');
+  box.className = 'card' + (l.kind === 'burst' ? ' burst' : '');
   if (l.kind === 'burst')
-    box.innerHTML = '<div class="big">💥 BURST! ' + esc(l.player) + ' wins the round!</div>' +
+    box.innerHTML = '<div class="big">BURST! ' + esc(l.player) + ' wins the round!</div>' +
       '<p>' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. The AI built “' + esc(l.name) + '” and ' + esc(l.reason) +
       '. It had survived ' + esc(l.survived) + ' hits.</p>' +
       (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page when it burst" onerror="this.remove()">' : '') +
-      '<p><small>The whole computer went back in time in ' + esc(l.restore_s) + ' s. A fresh piñata is up.</small></p>' + memoryLine(l.memory);
+      '<p><small>The whole computer went back in time in ' + esc(l.restore_s) + ' s. A fresh page is up.</small></p>' + memoryLine(l.memory);
   else if (l.kind === 'hit')
-    box.innerHTML = '<b>✅ Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) +
+    box.innerHTML = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) +
       '”. The AI built “' + esc(l.name) + '”.' + memoryLine(l.memory);
   else
-    box.innerHTML = '<b>🤷 No hit.</b> ' + esc(l.why) + ' (' + esc(l.player) + ': “' + esc(l.wish) + '”)';
+    box.innerHTML = '<b>No hit.</b> ' + esc(l.why) + ' (' + esc(l.player) + ': “' + esc(l.wish) + '”)';
 }
 
 function draw(v) {
   $('door').hidden = true; $('game').hidden = false;
-  let status, sub = (v.picture || '') + ' ' + (v.sign || '') + ' · Round ' + v.round + ' · ' + v.hits + ' hit' + (v.hits === 1 ? '' : 's') + ' so far';
+  let status;
+  $('sub').innerHTML = esc((v.picture || '') + ' ' + (v.sign || '')) + '<span>Round ' + esc(v.round) + ' · ' + esc(v.hits) + ' hit' + (v.hits === 1 ? '' : 's') + ' so far</span>';
   if (v.status === 'working' && v.building)
-    status = '🔨 The AI is building ' + (v.building.player === v.you ? 'your' : v.building.player + '’s') + ' wish: “' + v.building.wish + '”';
-  else if (v.your_turn) status = '🎯 Your turn, ' + v.you + '!';
-  else if (v.turn_name) status = '⏳ ' + v.turn_name + ' is choosing...';
+    status = 'The AI is building ' + (v.building.player === v.you ? 'your' : v.building.player + '’s') + ' wish: “' + v.building.wish + '”';
+  else if (v.your_turn) status = 'Your turn, ' + v.you + '!';
+  else if (v.turn_name) status = v.turn_name + ' is choosing...';
   else status = 'Waiting for players...';
-  $('status').textContent = status; $('sub').textContent = sub;
-  $('wishBox').hidden = !(v.your_turn && v.status === 'idle');
+  $('status').textContent = status;
+  const mine = !!(v.your_turn && v.status === 'idle');
+  $('wishBox').hidden = !mine; $('statusHelp').hidden = !mine; $('statusBox').classList.toggle('mine', mine);
   $('ask').hidden = !v.memory;
-  $('players').innerHTML = v.players.map(p =>
-    '<li class="' + (p.here ? '' : 'away') + '"><span>' + (p.turn ? '👉 ' : '') + esc(p.name) + (p.name === v.you ? ' (you)' : '') + (p.who ? ' <small>· ' + esc(p.who) + '</small>' : '') + (p.city ? ' <small>· ' + esc(p.city) + '</small>' : '') +
-    '</span><span>' + '🏆'.repeat(Math.min(p.wins, 8)) + (p.wins ? ' ' + p.wins : '') + '</span></li>').join('');
+  $('players').innerHTML = v.players.map((p, i) => playerRow(p, i, v.you)).join('');
   $('roomInfo').textContent = v.wishes_left + ' wishes left · room closes in ' + v.minutes_left + ' min';
   drawLast(v.last);
   if (v.last && v.last.t !== lastSeen) {

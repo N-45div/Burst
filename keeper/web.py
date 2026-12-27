@@ -23,21 +23,21 @@ PAGES = os.path.join(HERE, "pages")
 TREE_URL = os.environ.get("BURST_TREE_URL", "http://http--burst-tree.sprite.internal/")
 
 CSS = """
-*{box-sizing:border-box} body{margin:0;background:#12060a;color:#fff3d6;font-family:Georgia,serif}
-header{padding:22px 18px 10px;text-align:center;background:repeating-linear-gradient(45deg,#b31212 0 18px,#0b3d2e 18px 36px)}
-h1{margin:0;font-size:clamp(48px,11vw,110px);letter-spacing:.06em;color:#ffe14d;text-shadow:4px 4px 0 #000}
-.pitch{max-width:760px;margin:10px auto 0;padding:10px 14px;background:#000a;font-size:18px;line-height:1.4}
-main{max-width:1100px;margin:0 auto;padding:18px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
-.stat{background:#0b3d2e;border:3px dashed #ffe14d;padding:12px;text-align:center}
-.stat b{display:block;font-size:40px;color:#ffe14d} .stat span{font-size:14px;text-transform:uppercase;letter-spacing:.08em}
-h2{color:#ffe14d;border-bottom:3px double #b31212;padding-bottom:4px;margin-top:30px}
-iframe{width:100%;height:440px;border:6px ridge #ffe14d;background:#0b3d2e}
+header{padding:24px 20px 0;max-width:1100px;margin:0 auto}
+.pitch{max-width:760px;margin:16px 0 0;font-size:20px;line-height:1.45}
+main{max-width:1100px;margin:0 auto;padding:20px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:8px 0 28px}
+.stat{background:var(--panel);border-radius:22px;padding:16px;text-align:center}
+.stat b{display:block;font-family:'Fredoka',sans-serif;font-size:40px;color:var(--sun)} .stat span{font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+main h2{margin-top:32px;font-size:28px}
+main>iframe{width:100%;height:440px;border:3px solid var(--sun);border-radius:24px;background:#0F3B2E}
 .album{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
-.card{background:#2a0d12;border:2px solid #b31212;padding:8px} .card img{width:100%;display:block}
-.card p{margin:8px 2px 2px;font-size:15px;line-height:1.35} .card small{color:#ffb3b3}
-table{width:100%;border-collapse:collapse;font-size:15px} td,th{padding:6px 8px;border-bottom:1px solid #4a1a22;text-align:left}
-.ok{color:#8dff9a}.burst{color:#ff6b6b;font-weight:bold} footer{padding:26px;text-align:center;color:#c9a;font-size:14px}
+.album .card{padding:10px} .album .card img{width:100%;display:block;border-radius:14px}
+.album .card p{margin:10px 4px 4px;font-size:15px;line-height:1.4}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:15px} td,th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.08em}
+.ok{color:var(--mint)} td.burst{background:none;color:var(--coral);font-weight:800;animation:none} footer{padding:28px 20px;text-align:center;color:var(--muted);font-size:14px}
 """
 
 
@@ -113,8 +113,10 @@ def page():
     note = "Right now the decorations are hand-written ones (by \"the house\"), because no AI connector is connected." if house else ""
 
     return """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>BURST</title><style>%s</style></head><body>
-<header><h1>BURST</h1>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Burst</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link href="/look.css" rel="stylesheet"><style>%s</style></head><body>
+<header><a class="brand" href="/">Burst</a>
 <p class="pitch">Every turn, an AI must add <b>one more decoration</b> to a live web page. Nothing is ever removed.
 When the page finally breaks, the piñata bursts and <b>the whole computer goes back in time</b>.</p></header>
 <main>
@@ -125,12 +127,12 @@ When the page finally breaks, the piñata bursts and <b>the whole computer goes 
 <div class="stat"><b>%d</b><span>bursts</span></div>
 <div class="stat"><b>%s</b><span>last rewind</span></div>
 </div>
-<h2>The piñata, live</h2>
+<h2>The page, live</h2>
 <iframe src="/tree/" sandbox="allow-scripts" title="the live page being decorated" loading="lazy"></iframe>
-<p>Playing with friends? <a href="/play" style="color:#ffe14d">Join a room</a> with the code from your host.</p>
+<p>Playing with friends? <a href="/play">Join a room</a> with the code from your host.</p>
 <h2>The album of bursts</h2><div class="album">%s</div>
 <h2>Every hit</h2>
-<table><tr><th>When (UTC)</th><th>Round</th><th>Hit</th><th>Decoration</th><th>By</th><th>Result</th></tr>%s</table>
+<div class="scroll"><table><tr><th>When (UTC)</th><th>Round</th><th>Hit</th><th>Decoration</th><th>By</th><th>Result</th></tr>%s</table></div>
 </main>
 <footer>%s Two Fly.io Sprites. One gets wrecked, one keeps the score. Nothing on this page calls a model.</footer>
 </body></html>""" % (CSS, s["round"], s["hits"], s["record"], s["bursts"], e(restore), cards, rows, note)
@@ -169,6 +171,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, page().encode(), "text/html; charset=utf-8")
         if path in ("/play", "/host"):
             return self.send(200, open(os.path.join(PAGES, path[1:] + ".html"), "rb").read(), "text/html; charset=utf-8")
+        if path == "/look.css":
+            return self.send(200, open(os.path.join(PAGES, "look.css"), "rb").read(), "text/css; charset=utf-8")
         if path in ("/qr.js", "/sound.js"):
             return self.send(200, open(os.path.join(PAGES, path[1:]), "rb").read(), "text/javascript; charset=utf-8")
         if path.startswith("/tree/"):

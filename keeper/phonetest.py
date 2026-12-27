@@ -72,7 +72,7 @@ def main():
         ben.wait_for_function("document.getElementById('status').textContent.includes('Ada')", timeout=8000)
         check("Ben's phone says Ada is choosing, with no wish box", ben.is_hidden("#wishBox"), ben.inner_text("#status"))
         host.wait_for_function("document.getElementById('players').textContent.includes('Ben')", timeout=8000)
-        check("the host screen lists both players, and who Ada is", "Ada" in host.inner_text("#players") and "granddaughter" in host.inner_text("#players"))
+        check("the host screen lists both players, and who Ada is", "Ada" in host.inner_text("#players") and "granddaughter" in host.inner_text("#players").lower())
         check("the big screen greets the guest who just came in", host.is_visible("#hello") and "Ben" in host.inner_text("#hello"), host.inner_text("#hello")[:60])
         host.wait_for_function("document.querySelectorAll('#map .light').length === 2", timeout=45000)
         check("the host map has a light for each player's city", "Pune" in host.inner_text("#players"), host.inner_text("#players").replace("\n", " "))
@@ -92,7 +92,7 @@ def main():
         kind = "burst" if "BURST" in result else "hit"
         for page in (host, ada, ben):      # each screen asks the server every 2 s, so give each one its moment
             try:
-                page.wait_for_function("soundLog.length > 0", timeout=8000)
+                page.wait_for_function("soundLog.includes('%s')" % kind, timeout=8000)    # the host may already hold a greeting knock
             except Exception:
                 pass
         heard = {"host": host.evaluate("soundLog"), "ada": ada.evaluate("soundLog"), "ben": ben.evaluate("soundLog")}

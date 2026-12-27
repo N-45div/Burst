@@ -7,7 +7,7 @@ let muteButton = null;
 
 function soundLabel() {
   if (!muteButton) return;
-  muteButton.textContent = muted ? '🔇 Sound is off' : (audio && audio.state === 'running' ? '🔊 Sound is on' : '🔈 Tap anywhere for sound');
+  muteButton.textContent = muted ? 'Sound is off' : (audio && audio.state === 'running' ? 'Sound is on' : 'Tap for sound');
 }
 function wakeSound() {
   try {
