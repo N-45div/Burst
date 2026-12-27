@@ -66,15 +66,21 @@ small{color:#c9e8d6}
   </div>
 
   <button class="quiet" id="peek">Peek at the live piñata</button>
+  <button class="quiet" id="mute"></button>
   <div id="peekBox"></div>
 </section>
 
 </main>
+<script src="/sound.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let token = localStorage.getItem('burst_token');
-let lastSeen = 0, peeking = false;
+let lastSeen = 0, peeking = false, seenOnce = false, wasMyTurn = false;
+soundButton($('mute'));
+// An invite link or a scanned code carries the room code after the #. Then only a name is needed.
+const invited = (location.hash.slice(1).match(/^[A-Za-z]{4}$/) || [''])[0].toUpperCase();
+if (invited) { $('code').value = invited; $('name').focus(); }
 // The check judges the page on a 1280 by 720 screen. Show exactly that picture, shrunk to fit.
 function fitStages() { document.querySelectorAll('.stage').forEach(s => { const f = s.querySelector('iframe'); if (f) f.style.transform = 'scale(' + s.clientWidth / 1280 + ')'; }); }
 addEventListener('resize', fitStages);
@@ -157,7 +163,13 @@ function draw(v) {
     '</span><span>' + '🏆'.repeat(Math.min(p.wins, 8)) + (p.wins ? ' ' + p.wins : '') + '</span></li>').join('');
   $('roomInfo').textContent = v.wishes_left + ' wishes left · room closes in ' + v.minutes_left + ' min';
   drawLast(v.last);
-  if (v.last && v.last.t !== lastSeen) { lastSeen = v.last.t; if (peeking) drawPeek(true); }
+  if (v.last && v.last.t !== lastSeen) {
+    lastSeen = v.last.t; if (peeking) drawPeek(true);
+    if (seenOnce) sound(v.last.kind === 'burst' ? 'burst' : v.last.kind === 'hit' ? 'hit' : 'miss');   // not for an old result on a fresh page
+  }
+  const myTurn = !!(v.your_turn && v.status === 'idle');
+  if (myTurn && !wasMyTurn && seenOnce) sound('turn');      // a knock, for a friend who looked away
+  wasMyTurn = myTurn; seenOnce = true;
 }
 
 async function tick() {
@@ -165,7 +177,7 @@ async function tick() {
   try {
     const r = await call('/api/room');
     if (r.status === 401) { token = null; localStorage.removeItem('burst_token'); $('door').hidden = false; $('game').hidden = true;
-                            $('doorErr').textContent = 'That room has closed. Ask your host for a new code.'; return; }
+                            $('doorErr').textContent = invited ? '' : 'That room has closed. Ask your host for a new code.'; return; }
     if (r.ok) draw(r.data);
   } catch (e) { /* the phone lost its connection for a moment; the next tick tries again */ }
 }

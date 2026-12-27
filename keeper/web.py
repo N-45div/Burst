@@ -168,6 +168,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, page().encode(), "text/html; charset=utf-8")
         if path in ("/play", "/host"):
             return self.send(200, open(os.path.join(PAGES, path[1:] + ".html"), "rb").read(), "text/html; charset=utf-8")
+        if path in ("/qr.js", "/sound.js"):
+            return self.send(200, open(os.path.join(PAGES, path[1:]), "rb").read(), "text/javascript; charset=utf-8")
         if path.startswith("/tree/"):
             return self.send(*tree_page(path[6:]), sandbox=True)
         if path == "/api/room":

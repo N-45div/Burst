@@ -37,6 +37,9 @@ input{font:inherit;width:100%;padding:12px;border:0;border-radius:6px;margin:8px
 #pictures{margin-bottom:10px}
 #pictures button{background:#12060a;font-size:28px;padding:6px 9px;margin:0 4px 4px 0;border:2px solid transparent}
 #pictures button.on{border-color:#ffe14d;background:#b31212}
+#qr{width:230px;margin:0 auto 8px;border:5px solid #ffe14d;line-height:0}
+#qr svg{width:100%;display:block}
+.join{text-align:center}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -57,12 +60,17 @@ input{font:inherit;width:100%;padding:12px;border:0;border-radius:6px;margin:8px
     <button id="open">Open a room</button>
   </div>
   <div class="box" id="opened" hidden>
-    <small>Go to <b id="where"></b> and type</small>
-    <div class="code" id="code"></div>
+    <div class="join">
+      <div id="qr"></div>
+      <small>Scan to join. Or go to <b id="where"></b> and type</small>
+      <div class="code" id="code"></div>
+      <button class="quiet" id="copy">Copy the invite link</button>
+    </div>
     <ul class="players" id="players"></ul>
     <p><small id="roomInfo"></small></p>
     <button class="quiet" id="skip">Skip this player</button>
     <button class="quiet" id="close">Close the room</button>
+    <button class="quiet" id="mute"></button>
   </div>
   <div class="box" id="mapBox" hidden>
     <svg id="map" viewBox="0 0 720 290" role="img" aria-label="a knitted map of the world with a light for each player"></svg>
@@ -71,12 +79,20 @@ input{font:inherit;width:100%;padding:12px;border:0;border-radius:6px;margin:8px
   <p class="box" id="denied" hidden>This is not the host link. Open the full link you were given, the one with the long secret after the #.</p>
 </div>
 </main>
+<script src="/qr.js"></script>
+<script src="/sound.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // The secret sits after the # in the address, so the browser never sends it as part of a page address.
 const key = location.hash.slice(1);
-let lastSeen = 0;
+let lastSeen = 0, seenOnce = false, invite = '';
+soundButton($('mute'));
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(invite); $('copy').textContent = 'Copied. Send it to your friends'; }
+  catch (e) { prompt('Copy this link and send it to your friends:', invite); }
+  setTimeout(() => { $('copy').textContent = 'Copy the invite link'; }, 2500);
+};
 // The check judges the page on a 1280 by 720 screen. Show exactly that picture, shrunk to fit.
 function fitStages() { document.querySelectorAll('.stage').forEach(s => { const f = s.querySelector('iframe'); if (f) f.style.transform = 'scale(' + s.clientWidth / 1280 + ')'; }); }
 addEventListener('resize', fitStages);
@@ -162,8 +178,11 @@ async function tick() {
   if (r.status === 403) { $('denied').hidden = false; $('closed').hidden = true; $('opened').hidden = true; $('status').textContent = 'Host link needed'; return; }
   const v = r.data;
   $('closed').hidden = !!v.open; $('opened').hidden = !v.open;
-  if (!v.open) { $('status').textContent = 'The AI is playing alone'; $('sub').textContent = ''; drawLast(null); $('mapBox').hidden = true; return; }
+  if (!v.open) { $('status').textContent = 'The AI is playing alone'; $('sub').textContent = ''; drawLast(null); $('mapBox').hidden = true; seenOnce = false; lastSeen = 0; return; }
   $('where').textContent = location.host + '/play'; $('code').textContent = v.code;
+  // The invite link carries the room code after the #, so a friend only has to type a name.
+  const link = location.origin + '/play#' + v.code;
+  if (link !== invite) { invite = link; $('qr').innerHTML = qrSvg(link); $('qr').dataset.link = link; }
   let status;
   if (v.status === 'working' && v.building) status = '🔨 The AI is building ' + v.building.player + '’s wish: “' + v.building.wish + '”';
   else if (v.turn_name) status = '🎯 ' + v.turn_name + ', it is your turn!';
@@ -176,7 +195,11 @@ async function tick() {
   drawLast(v.last);
   drawMap(v);
   // Show the new page only after the check has passed it. A page that burst is never shown live.
-  if (v.last && v.last.t !== lastSeen) { lastSeen = v.last.t; $('tree').src = '/tree/?t=' + Date.now(); }
+  if (v.last && v.last.t !== lastSeen) {
+    lastSeen = v.last.t; $('tree').src = '/tree/?t=' + Date.now();
+    if (seenOnce) sound(v.last.kind === 'burst' ? 'burst' : v.last.kind === 'hit' ? 'hit' : 'miss');   // not for an old result on a fresh page
+  }
+  seenOnce = true;
 }
 tick(); setInterval(tick, 2000);
 </script>

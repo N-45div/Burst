@@ -9,7 +9,7 @@ Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (
 ## How a party works
 
 1. The host opens a room and types what the party celebrates: "Happy Birthday Maya", "Happy New Year". Those words go on the page.
-2. Friends join on their phones with a 4-letter code. They can add their city, and it lights up on a map.
+2. Friends join on their phones: scan the QR code, open the invite link, or type the 4-letter code. They can add their city, and it lights up on a map.
 3. On your turn you tell the AI one thing to add: balloons, a marching band, falling snow.
 4. The AI writes real code into the live page. A real browser then checks the page: does it load, is it fast, can the sign still be read?
 5. If the check fails, the page **bursts**. The whole computer is restored from a checkpoint in about 3 seconds, and proven clean.
@@ -33,6 +33,7 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 | `keeper/turn.py` | One turn: ask the AI, apply, check, burst and rewind |
 | `keeper/check.py` | The check, in a real headless browser |
 | `keeper/room.py`, `keeper/pages/` | The party room, the phone page and the host screen |
+| `keeper/pages/qr.js`, `sound.js` | A small QR code maker and the game sounds. No libraries, no audio files |
 | `keeper/places.py` | A typed city becomes a spot on the map |
 | `keeper/memory.py` | The Pinecone memory (not live yet) |
 | `keeper/*test.py` | Tests that run on the real Sprites, with the real AI |

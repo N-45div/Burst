@@ -33,6 +33,9 @@ def main():
         host = browser.new_context(viewport={"width": 1280, "height": 800}).new_page()
         ada = browser.new_context(**phone).new_page()
         ben = browser.new_context(**phone).new_page()
+        broken = []
+        for who, page in (("host", host), ("ada", ada), ("ben", ben)):
+            page.on("pageerror", lambda e, who=who: broken.append("%s: %s" % (who, str(e)[:120])))
 
         host.goto(BASE + "/host#wrong-key")
         host.wait_for_selector("#denied:not([hidden])", timeout=8000)
@@ -47,9 +50,17 @@ def main():
         code = host.inner_text("#code").strip()
         check("the host opens a birthday room from the host screen", len(code) == 4 and "Happy Birthday Maya" in host.inner_text("#sub"), code)
 
+        link = host.get_attribute("#qr", "data-link")
+        check("the host screen shows a QR code for the invite link", link == BASE + "/play#" + code and host.locator("#qr svg path").count() == 1, link)
+        host.screenshot(path=OUT + "/host-qr.png")
+
         for page, name, city in ((ada, "Ada", "pune"), (ben, "Ben", "Thrissur")):
-            page.goto(BASE + "/play")
-            page.fill("#code", code)
+            if page is ben:      # Ben scans the code: the link fills in the room code for him
+                page.goto(link)
+                check("the invite link fills in the room code", page.input_value("#code") == code, page.input_value("#code"))
+            else:                # Ada types the code
+                page.goto(BASE + "/play")
+                page.fill("#code", code)
             page.fill("#name", name)
             page.fill("#city", city)
             page.click("#join")
@@ -76,6 +87,17 @@ def main():
         if "BURST" not in result:
             ben.wait_for_selector("#wishBox:not([hidden])", timeout=10000)
             check("the turn passes to Ben", "Your turn" in ben.inner_text("#status"))
+        kind = "burst" if "BURST" in result else "hit"
+        for page in (host, ada, ben):      # each screen asks the server every 2 s, so give each one its moment
+            try:
+                page.wait_for_function("soundLog.length > 0", timeout=8000)
+            except Exception:
+                pass
+        heard = {"host": host.evaluate("soundLog"), "ada": ada.evaluate("soundLog"), "ben": ben.evaluate("soundLog")}
+        check("each screen asks for the right sound when the result comes", all(kind in v for v in heard.values()), str(heard))
+        if kind == "hit":
+            check("Ben's phone knocks when it is his turn, Ada's does not", "turn" in heard["ben"] and "turn" not in heard["ada"])
+        check("the phones can make sound after one tap", ben.evaluate("audio && audio.state") == "running", str(ben.evaluate("audio && audio.state")))
         ben.click("#peek")
         ben.wait_for_selector("#peekBox iframe", timeout=5000)
         ben.wait_for_timeout(2500)
@@ -83,6 +105,7 @@ def main():
         ada.screenshot(path=OUT + "/ada.jpg", type="jpeg", quality=70)
         ben.screenshot(path=OUT + "/ben.jpg", type="jpeg", quality=70, full_page=True)
         host.screenshot(path=OUT + "/host.jpg", type="jpeg", quality=70)
+        check("no page had a script error", not broken, "; ".join(broken))
         browser.close()
     # Close through the web server, so the server puts the Christmas tree back.
     import urllib.request
