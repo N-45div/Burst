@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 
+import decorators
 import guests
 import memory
 import places
@@ -162,8 +163,10 @@ def locate(player_id, city):
         room = load()
         me = next((p for p in (room or {}).get("players", []) if p["id"] == player_id), None)
         if me:
-            if place:
+            if place and place["lat"] is not None:
                 me["city"], me["place"] = place["name"], {k: place[k] for k in ("lat", "lon", "tz")}
+            elif place:
+                me["city"] = place["name"]      # the town could not be looked up right now: its name stays, with no light
             else:
                 me["city"] = ""      # not a place we could find: no light on the map
             save(room)
@@ -206,6 +209,11 @@ def join(code, name, city=None, who=None):
     return {"token": player["id"], "name": name}
 
 
+def ai_resting():
+    """True while the house builds the wishes because the AI cannot be asked. The screens say so."""
+    return os.environ.get("BURST_DECORATOR") == "house" or bool(decorators.resting())
+
+
 def here(player):
     return time.time() - player["seen"] < AWAY_AFTER
 
@@ -232,7 +240,7 @@ def describe(room, me=None):
                         "place": p.get("place"),
                         "turn": bool(current and current["id"] == p["id"])} for p in room["players"]],
            "memory": bool(memory.base()), "sign": room.get("sign", "Merry Christmas"), "picture": room.get("picture", ""),
-           "wishes_left": MAX_WISHES - room["wishes_used"],
+           "wishes_left": MAX_WISHES - room["wishes_used"], "ai_resting": ai_resting(),
            "minutes_left": max(0, int((room["closes"] - time.time()) / 60))}
     out.update(game())
     return out
@@ -256,7 +264,7 @@ def host_view():
     with LOCK:
         room = load()
         if not is_open(room):
-            return {"open": False}
+            return {"open": False, "ai_resting": ai_resting()}
         out = describe(room)
         out["code"] = room["code"]
         if room.get("welcome") and time.time() - room["welcome"]["t"] < 45:
@@ -329,7 +337,7 @@ def play(player_id, name, text, city=""):
             last = {"kind": "hit" if e["ok"] else "burst", "player": name, "wish": text, "t": time.time(),
                     "name": e["name"], "hit": e["hit"], "round": e["round"], "reason": e.get("reason", ""),
                     "shot": e.get("shot", ""), "restore_s": e.get("restore_s"), "survived": e.get("survived"),
-                    "memory": e.get("memory"), "city": city}
+                    "memory": e.get("memory"), "city": city, "house": bool(e.get("fallback"))}
     except Exception as e:
         last["why"] = "Something went wrong on the Keeper. Try again."
         print("party turn failed:", repr(e)[:200], flush=True)

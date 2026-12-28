@@ -226,13 +226,16 @@ function drawLast(l) {
   box.hidden = !(l && l.kind === 'burst'); box.className = 'card' + (box.hidden ? '' : ' burst');
   line.innerHTML = '';
   if (!l) return;
+  // When the AI cannot be reached, the house builds the wish from its own party box. The screen says so.
+  const maker = l.house ? 'The house' : 'The AI';
+  const houseLine = l.house ? '<p><small>The AI is resting, so the house built this from its party box.</small></p>' : '';
   if (l.kind === 'burst')
     box.innerHTML = '<div class="big">BURST! ' + esc(l.player) + ' wins the round!</div><p>' + esc(l.player) + ' asked for “' + esc(l.wish) +
-      '”. The AI built “' + esc(l.name) + '” and ' + esc(l.reason) + '. It had survived ' + esc(l.survived) + ' hits.</p>' +
+      '”. ' + maker + ' built “' + esc(l.name) + '” and ' + esc(l.reason) + '. It had survived ' + esc(l.survived) + ' hits.</p>' +
       (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page when it burst" onerror="this.remove()">' : '') +
-      '<p><small>The whole computer went back in time in ' + esc(l.restore_s) + ' s.</small></p>' + memoryLine(l.memory);
+      '<p><small>The whole computer went back in time in ' + esc(l.restore_s) + ' s.</small></p>' + houseLine + memoryLine(l.memory);
   else if (l.kind === 'hit')
-    line.innerHTML = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. The AI built “' + esc(l.name) + '”.' + memoryLine(l.memory);
+    line.innerHTML = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. ' + maker + ' built “' + esc(l.name) + '”.' + houseLine + memoryLine(l.memory);
   else line.innerHTML = '<b>No hit.</b> ' + esc(l.why);
 }
 
@@ -244,13 +247,13 @@ async function tick() {
   $('bookBox').hidden = false;
   drawHello(v.open ? v.welcome : null);
   $('closed').hidden = !!v.open; $('opened').hidden = !v.open; $('playersBox').hidden = !v.open; $('roomButtons').hidden = !v.open;
-  if (!v.open) { $('status').textContent = 'The AI is playing alone'; $('sub').innerHTML = '<h1>The party screen</h1>'; $('roomInfo').textContent = ''; drawLast(null); $('mapBox').hidden = true; seenOnce = false; lastSeen = 0; return; }
+  if (!v.open) { $('status').textContent = v.ai_resting ? 'The house is playing alone (the AI is resting)' : 'The AI is playing alone'; $('sub').innerHTML = '<h1>The party screen</h1>'; $('roomInfo').textContent = ''; drawLast(null); $('mapBox').hidden = true; seenOnce = false; lastSeen = 0; return; }
   $('where').textContent = location.host + '/play'; $('code').textContent = v.code;
   // The invite link carries the room code after the #, so a friend only has to type a name.
   const link = location.origin + '/play#' + v.code;
   if (link !== invite) { invite = link; $('qr').innerHTML = qrSvg(link); $('qr').dataset.link = link; }
   let status;
-  if (v.status === 'working' && v.building) status = 'The AI is building ' + v.building.player + '’s wish: “' + v.building.wish + '”';
+  if (v.status === 'working' && v.building) status = (v.ai_resting ? 'The house' : 'The AI') + ' is building ' + v.building.player + '’s wish: “' + v.building.wish + '”';
   else if (v.turn_name) status = v.turn_name + ', it is your turn!';
   else status = 'Waiting for players to join...';
   $('status').textContent = status;

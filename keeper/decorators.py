@@ -4,83 +4,20 @@ A decoration is a dict:
   {"name": "...", "by": "...", "html": "...", "files": [...], "shell": "..."}
 
 The real game asks an AI model, through the Sprite's Ollama connector.
-"house" decorations are hand-written. They are used to test the loop, and when
-no model connector is connected to this Sprite.
+When the AI cannot be reached (no connector, no allowance left, no answer), the house
+builds the decoration from its own party box (housekit.py), and the result says so.
 """
 import json
 import os
-import random
 import re
 import time
+import urllib.error
 import urllib.request
 
-SNOW = """<style>
-.snow{position:fixed;top:-10px;color:#fff;font-size:18px;pointer-events:none;animation:fall linear infinite}
-@keyframes fall{to{transform:translateY(105vh) rotate(360deg)}}
-</style>
-<script>
-for(let i=0;i<120;i++){const s=document.createElement('div');s.className='snow';s.textContent='❄';
-s.style.left=Math.random()*100+'vw';s.style.animationDuration=(4+Math.random()*6)+'s';
-s.style.animationDelay=(-Math.random()*8)+'s';document.body.appendChild(s);}
-</script>"""
+import housekit
 
-LIGHTS = """<style>
-.lights{position:fixed;top:6px;left:0;right:0;display:flex;justify-content:space-around;pointer-events:none}
-.lights i{width:14px;height:14px;border-radius:50%;animation:blink 1s infinite alternate}
-.lights i:nth-child(3n){background:#ff3b3b}.lights i:nth-child(3n+1){background:#ffd93b}.lights i:nth-child(3n+2){background:#3bd1ff}
-.lights i:nth-child(2n){animation-delay:.5s}@keyframes blink{to{opacity:.2}}
-</style>
-<div class="lights">""" + "<i></i>" * 30 + "</div>"
-
-STAR = """<div style="position:fixed;top:14vh;left:50%;transform:translateX(-50%);font-size:60px;
-pointer-events:none;animation:spin 3s linear infinite">⭐</div>
-<style>@keyframes spin{to{transform:translateX(-50%) rotate(360deg)}}</style>"""
-
-GLITTER = """<canvas id="glitter" style="position:fixed;inset:0;pointer-events:none"></canvas>
-<script>
-(function(){const c=document.getElementById('glitter');const x=c.getContext('2d');
-function size(){c.width=innerWidth;c.height=innerHeight}size();addEventListener('resize',size);
-function draw(){for(let i=0;i<9000;i++){x.fillStyle='hsla('+Math.random()*360+',100%,70%,.5)';
-x.beginPath();x.arc(Math.random()*c.width,Math.random()*c.height,Math.random()*3,0,7);x.fill();}
-x.fillStyle='rgba(11,61,46,.2)';x.fillRect(0,0,c.width,c.height);requestAnimationFrame(draw)}draw();})();
-</script>"""
-
-PRESENT = """<div style="position:fixed;top:0;left:0;right:0;height:60vh;z-index:9999;
-display:flex;align-items:center;justify-content:center;font-size:55vh;background:#b3121299">🎁</div>"""
-
-BAUBLES = """<div style="position:fixed;bottom:8vh;left:0;right:0;display:flex;justify-content:space-evenly;
-font-size:44px;pointer-events:none">""" + "<span style='animation:bob 2s ease-in-out infinite alternate'>🔴</span><span>🟡</span><span>🔵</span>" * 4 + """</div>
-<style>@keyframes bob{to{transform:translateY(-14px)}}</style>"""
-
-REINDEER = """<div style="position:fixed;top:30vh;left:-80px;font-size:54px;pointer-events:none;
-animation:run 9s linear infinite">🦌🛷</div><style>@keyframes run{to{transform:translateX(120vw)}}</style>"""
-
-TINSEL = """<div style="position:fixed;left:0;right:0;bottom:0;height:22px;pointer-events:none;
-background:repeating-linear-gradient(90deg,#ffe14d 0 8px,#fff 8px 12px,#c9a400 12px 20px);
-animation:shimmer 1s linear infinite"></div><style>@keyframes shimmer{to{background-position:20px 0}}</style>"""
-
-TOO_MUCH_GLITTER = """<canvas id="g2" style="position:fixed;inset:0;pointer-events:none"></canvas><script>
-(function(){const c=document.getElementById('g2');c.width=innerWidth;c.height=innerHeight;const x=c.getContext('2d');
-function d(){const t=performance.now();while(performance.now()-t<150){x.fillStyle='hsl('+Math.random()*360+',90%,60%)';
-x.fillRect(Math.random()*c.width,Math.random()*c.height,2,2)}requestAnimationFrame(d)}d()})()</script>"""
-
-WRAPPING = """<div style="position:fixed;inset:0;z-index:99;
-background:repeating-linear-gradient(45deg,#b31212 0 30px,#fff 30px 60px)"></div>"""
-
-# Decorations the page can take, and ones that are too much.
-SAFE = [("a string of fairy lights", LIGHTS), ("falling snow", SNOW), ("a spinning star", STAR),
-        ("a glitter cannon", GLITTER), ("a row of baubles", BAUBLES), ("a reindeer fly-past", REINDEER),
-        ("a strip of tinsel", TINSEL)]
-TOO_MUCH = [("one enormous present", PRESENT), ("far too much glitter", TOO_MUCH_GLITTER),
-            ("wrapping paper over everything", WRAPPING)]
-
-
-def house_decoration(state):
-    """A hand-written decoration. The longer the round, the likelier it is one too many."""
-    risk = min(0.08 + 0.07 * state["hits"], 0.6)
-    name, html = random.choice(TOO_MUCH if random.random() < risk else SAFE)
-    return {"name": name, "by": "the house", "html": html, "files": [], "shell": ""}
-
+HERE = os.path.dirname(os.path.abspath(__file__))
+REST = os.path.join(HERE, "data", "ai_rest.json")
 
 # ---------------------------------------------------------------------------
 # The AI. It is reached through the Sprite's Ollama connector. The API key lives
@@ -129,6 +66,64 @@ def ollama_base():
     return None
 
 
+class Unreachable(Exception):
+    """The AI cannot be used right now. The message says why, in plain words."""
+
+
+def resting():
+    """Why the AI is being left alone for a while, or None when it may be asked."""
+    try:
+        note = json.load(open(REST, encoding="utf-8"))
+        return note["why"] if time.time() < note["until"] else None
+    except Exception:
+        return None
+
+
+def rest(why, minutes):
+    """The AI service said no. Do not ask it again for some minutes: a party should not wait on it."""
+    try:
+        os.makedirs(os.path.dirname(REST), exist_ok=True)
+        with open(REST + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"why": why, "until": time.time() + minutes * 60,
+                       "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, f)
+        os.replace(REST + ".tmp", REST)
+    except OSError:
+        pass
+    return why
+
+
+def available():
+    """(gateway address, None) when the AI may be asked now, or (None, why not)."""
+    if os.environ.get("BURST_DECORATOR") == "house":
+        return None, "house decorations were asked for"
+    why = resting()
+    if why:
+        return None, why
+    base = ollama_base()
+    return (base, None) if base else (None, "no AI connector is connected")
+
+
+def chat(base, request, timeout):
+    """One question to the model. A refusal or a silence is remembered, so the next turns do not wait for it."""
+    req = urllib.request.Request(base + "/api/chat", data=json.dumps(request).encode(),
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        try:
+            said = e.read(400).decode("utf-8", "replace").lower()
+        except Exception:
+            said = ""
+        if e.code in (401, 402, 403) or (e.code == 429 and "limit" in said):
+            raise Unreachable(rest("the AI service says its allowance is used up", 30))
+        if e.code == 429:
+            raise Unreachable(rest("the AI service is too busy", 2))
+        raise Unreachable(rest("the AI service answered with an error (%d)" % e.code, 2))
+    except (urllib.error.URLError, OSError):
+        raise Unreachable(rest("the AI service did not answer", 2))
+
+
 def parse_reply(text):
     html = re.search(r"```html\s*\n(.*?)```", text, re.S)
     shell = re.search(r"```(?:bash|sh)\s*\n(.*?)```", text, re.S)
@@ -170,11 +165,8 @@ def model_decoration(state, page_html, base, wish=None, past=None):
     if wish:
         # Friends are waiting, so no long thinking first. Alone, the AI may think as long as it likes.
         request["think"] = False
-    body = json.dumps(request).encode()
-    req = urllib.request.Request(base + "/api/chat", data=body, headers={"Content-Type": "application/json"})
     started = time.time()
-    with urllib.request.urlopen(req, timeout=240) as r:
-        reply = json.load(r)
+    reply = chat(base, request, 75 if wish else 240)
     deco = parse_reply((reply.get("message") or {}).get("content") or "")
     if not deco:
         raise ValueError("the model sent no decoration code (stopped: %s, %s tokens)"
@@ -185,11 +177,17 @@ def model_decoration(state, page_html, base, wish=None, past=None):
     return deco
 
 
-def next_decoration(state, page_html, wish=None, past=None):
-    """The AI if its connector is there, the house if not. BURST_DECORATOR=house forces the house."""
-    base = None if os.environ.get("BURST_DECORATOR") == "house" else ollama_base()
+def next_decoration(state, page_html, wish=None, past=None, player=None):
+    """The AI when it can be reached. If not, the house builds it from its party box, and says why."""
+    base, why = available()
     if base:
-        return model_decoration(state, page_html, base, wish, past)
-    if wish:
-        raise RuntimeError("the AI is not connected, so a wish cannot be built")
-    return house_decoration(state)
+        try:
+            return model_decoration(state, page_html, base, wish, past)
+        except Unreachable as e:
+            why = str(e)
+        except ValueError as e:              # the model answered, but with no decoration in it
+            why = "the AI sent no decoration"
+            print("the AI's answer could not be used: %s" % str(e)[:160])
+    deco = housekit.wish_decoration(wish, state, player) if wish else housekit.lone_decoration(state)
+    deco["fallback"] = why
+    return deco

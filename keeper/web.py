@@ -95,7 +95,7 @@ def page():
 
     def who(x):
         if x.get("player"):
-            return "%s asked: \u201c%s\u201d" % (x["player"], x.get("wish", ""))
+            return "%s asked: \u201c%s\u201d%s" % (x["player"], x.get("wish", ""), " (built by the house)" if x.get("fallback") else "")
         return x.get("by", "")
 
     def result(x):
@@ -109,8 +109,8 @@ def page():
            e(x["name"]), e(who(x)), result(x)[0], e(result(x)[1]))
         for x in events[::-1][:40])
 
-    house = bool(events) and events[-1].get("by") == "the house"
-    note = "Right now the decorations are hand-written ones (by \"the house\"), because no AI connector is connected." if house else ""
+    house = bool(events) and bool(events[-1].get("fallback") or events[-1].get("by") == "the house")
+    note = "Right now the decorations come from the house's own party box, because the AI cannot be reached." if house else ""
 
     return """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Burst</title>

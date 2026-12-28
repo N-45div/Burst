@@ -74,18 +74,30 @@ def main():
         host.wait_for_function("document.getElementById('players').textContent.includes('Ben')", timeout=8000)
         check("the host screen lists both players, and who Ada is", "Ada" in host.inner_text("#players") and "granddaughter" in host.inner_text("#players").lower())
         check("the big screen greets the guest who just came in", host.is_visible("#hello") and "Ben" in host.inner_text("#hello"), host.inner_text("#hello")[:60])
-        host.wait_for_function("document.querySelectorAll('#map .light').length === 2", timeout=45000)
-        check("the host map has a light for each player's city", "Pune" in host.inner_text("#players"), host.inner_text("#players").replace("\n", " "))
+        # Pune is in the built-in list. Thrissur is not: the AI is asked where it is, if the AI can be asked.
+        lights = 0
+        for _ in range(45):
+            lights = host.locator("#map .light").count()
+            if lights == 2 or (lights == 1 and room.ai_resting()):
+                break
+            host.wait_for_timeout(1000)
+        shown = host.inner_text("#players").replace("\n", " ")
+        if lights == 2:
+            check("the host map has a light for each player's city", "Pune" in shown, shown)
+        else:
+            check("the AI is resting: Pune has its light, Thrissur keeps its name", lights == 1 and "Pune" in shown and "Thrissur" in shown, shown)
 
         ada.fill("#wish", "a snowman wearing sunglasses")
         ada.click("#hit")
         ben.wait_for_function("document.getElementById('status').textContent.includes('building')", timeout=10000)
-        check("Ben's phone shows the AI building Ada's wish", "snowman" in ben.inner_text("#status"), ben.inner_text("#status"))
+        check("Ben's phone shows Ada's wish being built", "snowman" in ben.inner_text("#status"), ben.inner_text("#status"))
         ben.screenshot(path=OUT + "/ben-building.jpg", type="jpeg", quality=70)
 
         ben.wait_for_selector("#lastBox:not([hidden])", timeout=300000)
         result = ben.inner_text("#lastBox")
         check("both phones get the result of the turn", "snowman" in result, result[:90].replace("\n", " "))
+        if room.ai_resting():
+            check("the phone says the house built it, because the AI is resting", "The house built" in result and "AI is resting" in result)
         if "BURST" not in result:
             ben.wait_for_selector("#wishBox:not([hidden])", timeout=10000)
             check("the turn passes to Ben", "Your turn" in ben.inner_text("#status"))

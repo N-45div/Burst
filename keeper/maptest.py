@@ -34,11 +34,20 @@ def main():
         code = host.inner_text("#code").strip()
         for name, city in PEOPLE:
             post("/api/join", {"code": code, "name": name, "city": city})
-        host.wait_for_function("document.querySelectorAll('#map .light').length === 4", timeout=60000)
+        # Three cities are in the built-in list. Thrissur needs the AI. With the AI resting it keeps its name but gets no light.
+        lights = 0
+        for _ in range(60):
+            lights = host.locator("#map .light").count()
+            if lights == 4 or (lights == 3 and room.ai_resting()):
+                break
+            time.sleep(1)
         time.sleep(3)
         shown = host.inner_text("#players").replace("\n", " ")
         wide = host.evaluate("document.documentElement.scrollWidth")
-        for what, ok in (("four real cities have a light, the made-up one has none", host.locator("#map .light").count() == 4 and "zz" not in shown.lower()),
+        lights = host.locator("#map .light").count()
+        resting = room.ai_resting()
+        for what, ok in (("the AI is resting: the three listed cities have a light" if resting else "four real cities have a light, the made-up one has none",
+                          lights == 3 and "Thrissur" in shown if resting else lights == 4 and "zz" not in shown.lower()),
                          ("city names are tidied (toronto -> Toronto)", "Toronto" in shown),
                          ("the page is not wider than the screen", wide <= 1280)):
             bad += 0 if ok else 1

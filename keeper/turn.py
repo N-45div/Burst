@@ -307,9 +307,9 @@ def turn(wish=None, player=None, city=None):
 
     code, page_html = tree_exec("cat " + SITE + "/index.html")
     try:
-        deco = decorators.next_decoration(state, page_html if code == 0 else "", wish, past)
+        deco = decorators.next_decoration(state, page_html if code == 0 else "", wish, past, player)
     except Exception as e:
-        # The AI could not be reached, or sent nothing usable. That is a miss, not a burst.
+        # Nothing could be built at all. That is a miss, not a burst.
         state["last_miss"] = {"t": now(), "why": str(e)[:200]}
         save_state(state)
         print("MISS: no decoration this turn (%s)" % str(e)[:200])
@@ -327,6 +327,8 @@ def turn(wish=None, player=None, city=None):
 
     if deco.get("ai"):
         event["ai"] = deco["ai"]
+    if deco.get("fallback"):
+        event["fallback"] = deco["fallback"]       # why the house built this one, not the AI
     if player:
         event["player"], event["wish"] = player, wish
     if city:
@@ -340,7 +342,7 @@ def turn(wish=None, player=None, city=None):
         state["hits"] += 1
         state["total_hits"] += 1
         state["record"] = max(state["record"], state["hits"])
-        print("HIT %d of round %d: %s" % (state["hits"], state["round"], deco["name"]))
+        print("HIT %d of round %d: %s (by %s)" % (state["hits"], state["round"], deco["name"], deco.get("by", "?")))
     else:
         # The piñata bursts. Rewind the whole tree to the start of the round.
         back, secs, tries = rewind(state)

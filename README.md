@@ -14,6 +14,8 @@ Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (
 4. The AI writes real code into the live page. A real browser then checks the page: does it load, is it fast, can the sign still be read?
 5. If the check fails, the page **bursts**. The whole computer is restored from a checkpoint in about 3 seconds, and proven clean.
 
+**If the AI cannot be reached** (no allowance left, no answer), the party does not stop. The house builds the wish from its own party box: hand-written pictures and moves, chosen by the words of the wish. The screen says "the house built this". The same check still decides a burst.
+
 ## The guest book
 
 Some people do not always remember who came last time. So the big screen does the remembering, kindly:
@@ -39,6 +41,8 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 |---|---|
 | `tree/` | The page that gets decorated, and the small tool that applies one decoration |
 | `keeper/turn.py` | One turn: ask the AI, apply, check, burst and rewind |
+| `keeper/decorators.py` | Asks the AI for one decoration, through the Ollama connector |
+| `keeper/housekit.py` | The house's party box: builds a wish with no AI, when the AI cannot be reached |
 | `keeper/check.py` | The check, in a real headless browser |
 | `keeper/room.py`, `keeper/pages/` | The party room, the phone page and the host screen |
 | `keeper/pages/qr.js`, `sound.js` | A small QR code maker and the game sounds. No libraries, no audio files |
@@ -46,7 +50,7 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 | `keeper/places.py` | A typed city becomes a spot on the map |
 | `keeper/guests.py` | The guest book: who came, who they are, what they brought |
 | `keeper/memory.py` | The Pinecone memory, for decorations and for people (not live yet) |
-| `keeper/*test.py` | Tests that run on the real Sprites, with the real AI |
+| `keeper/*test.py` | Tests that run on the real Sprites, with the real AI when it can be reached |
 | `scripts/` | Small `curl` scripts that drive Sprites through the Sprites API |
 
 ## Known limits, said plainly

@@ -54,7 +54,7 @@ button.quiet.wide{font-family:inherit;font-size:17px;min-height:52px}
 
 <section id="game" hidden>
   <div id="sub"></div>
-  <div class="card" id="statusBox"><h1 class="big" id="status">...</h1><p id="statusHelp" hidden>Ask for anything. The AI builds it on the page.</p></div>
+  <div class="card" id="statusBox"><h1 class="big" id="status">...</h1><p id="statusHelp" hidden></p></div>
 
   <div id="wishBox" hidden>
     <label for="wish">Your wish</label>
@@ -154,15 +154,18 @@ function drawLast(l) {
   if (!l) { box.hidden = true; return; }
   box.hidden = false;
   box.className = 'card' + (l.kind === 'burst' ? ' burst' : '');
+  // When the AI cannot be reached, the house builds the wish from its own party box. The screen says so.
+  const maker = l.house ? 'The house' : 'The AI';
+  const houseLine = l.house ? '<p><small>The AI is resting, so the house built this from its party box.</small></p>' : '';
   if (l.kind === 'burst')
     box.innerHTML = '<div class="big">BURST! ' + esc(l.player) + ' wins the round!</div>' +
-      '<p>' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. The AI built “' + esc(l.name) + '” and ' + esc(l.reason) +
+      '<p>' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. ' + maker + ' built “' + esc(l.name) + '” and ' + esc(l.reason) +
       '. It had survived ' + esc(l.survived) + ' hits.</p>' +
       (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page when it burst" onerror="this.remove()">' : '') +
-      '<p><small>The whole computer went back in time in ' + esc(l.restore_s) + ' s. A fresh page is up.</small></p>' + memoryLine(l.memory);
+      '<p><small>The whole computer went back in time in ' + esc(l.restore_s) + ' s. A fresh page is up.</small></p>' + houseLine + memoryLine(l.memory);
   else if (l.kind === 'hit')
     box.innerHTML = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) +
-      '”. The AI built “' + esc(l.name) + '”.' + memoryLine(l.memory);
+      '”. ' + maker + ' built “' + esc(l.name) + '”.' + houseLine + memoryLine(l.memory);
   else
     box.innerHTML = '<b>No hit.</b> ' + esc(l.why) + ' (' + esc(l.player) + ': “' + esc(l.wish) + '”)';
 }
@@ -172,12 +175,13 @@ function draw(v) {
   let status;
   $('sub').innerHTML = esc((v.picture || '') + ' ' + (v.sign || '')) + '<span>Round ' + esc(v.round) + ' · ' + esc(v.hits) + ' hit' + (v.hits === 1 ? '' : 's') + ' so far</span>';
   if (v.status === 'working' && v.building)
-    status = 'The AI is building ' + (v.building.player === v.you ? 'your' : v.building.player + '’s') + ' wish: “' + v.building.wish + '”';
+    status = (v.ai_resting ? 'The house' : 'The AI') + ' is building ' + (v.building.player === v.you ? 'your' : v.building.player + '’s') + ' wish: “' + v.building.wish + '”';
   else if (v.your_turn) status = 'Your turn, ' + v.you + '!';
   else if (v.turn_name) status = v.turn_name + ' is choosing...';
   else status = 'Waiting for players...';
   $('status').textContent = status;
   const mine = !!(v.your_turn && v.status === 'idle');
+  $('statusHelp').textContent = v.ai_resting ? 'Ask for anything. The AI is resting, so the house builds it from its party box.' : 'Ask for anything. The AI builds it on the page.';
   $('wishBox').hidden = !mine; $('statusHelp').hidden = !mine; $('statusBox').classList.toggle('mine', mine);
   $('ask').hidden = !v.memory;
   $('players').innerHTML = v.players.map((p, i) => playerRow(p, i, v.you)).join('');

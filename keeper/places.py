@@ -13,8 +13,6 @@ import json
 import re
 import sys
 import unicodedata
-import urllib.request
-
 import decorators
 
 try:
@@ -93,21 +91,24 @@ def clean(city):
 
 
 def ask_ai(city):
-    base = decorators.ollama_base()
+    """Ask the AI where a town is. Raises decorators.Unreachable when the AI cannot be asked right now."""
+    base, why = decorators.available()
     if not base:
-        return None
-    body = json.dumps({"model": decorators.MODEL, "stream": False, "think": False, "options": {"num_predict": 200},
-                       "messages": [{"role": "system", "content": ASK},
-                                    {"role": "user", "content": "<<<" + city + ">>>"}]}).encode()
-    req = urllib.request.Request(base + "/api/chat", data=body, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        text = (json.load(r).get("message") or {}).get("content") or ""
+        raise decorators.Unreachable(why)
+    reply = decorators.chat(base, {"model": decorators.MODEL, "stream": False, "think": False, "options": {"num_predict": 200},
+                                   "messages": [{"role": "system", "content": ASK},
+                                                {"role": "user", "content": "<<<" + city + ">>>"}]}, 30)
+    text = (reply.get("message") or {}).get("content") or ""
     found = re.search(r"\{[^{}]*\}", text)
     return json.loads(found.group(0)) if found else None
 
 
 def find(city):
-    """A typed city -> {"name", "lat", "lon", "tz"}, or None if it is not a place we can find. Never raises."""
+    """A typed city -> {"name", "lat", "lon", "tz"}, or None if it is not a place we can find. Never raises.
+
+    When the town is not in the list and the AI cannot be asked, the name comes back with no spot
+    ("lat" is None): the player keeps their city, but gets no light on the map.
+    """
     city = clean(city)
     key = plain(city)
     if not key:
@@ -126,6 +127,9 @@ def find(city):
         tz = got.get("tz") if got.get("tz") in ZONES else ""
         # The name shown is what the player typed, not anything the AI wrote.
         return {"name": city.title(), "lat": round(lat, 1), "lon": round(lon, 1), "tz": tz}
+    except decorators.Unreachable as e:
+        print("places: %s, so %r gets no light on the map" % (e, city), flush=True)
+        return {"name": city.title() if city.islower() else city, "lat": None, "lon": None, "tz": ""}
     except Exception as e:
         print("places: could not look up a city (%s)" % repr(e)[:160], flush=True)
         return None
