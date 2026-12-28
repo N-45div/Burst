@@ -124,8 +124,35 @@ def main():
         check("the tree is proven clean again", turn.tree_hash() == s["base_hash"], "rewound in %s s" % last.get("restore_s"))
         check("the other phone sees the same burst", (views["Ben" if mover == "Ada" else "Ada"].get("last") or {}).get("kind") == "burst")
 
+    # One more wish, then Close in the middle of the round: a party's round ends with the party.
+    views = {n: call("/api/room", token=t)[1] for n, t in players.items()}
+    mover = next((n for n, v in views.items() if v.get("your_turn")), None)
+    extra = {}
+    if mover and call("/api/wish", {"wish": "one small paper star"}, token=players[mover])[0] == 200:
+        for _ in range(100):
+            time.sleep(2)
+            v = call("/api/room", token=players[mover])[1]
+            if v.get("status") == "idle" and v.get("last") and v["last"]["t"] != last_t:
+                extra = v["last"]
+                break
+    before = turn.load_state()
+
     call("/api/host/close", {}, host=key)
     check("after the host closes the room, phones are sent back to the door", call("/api/room", token=ada["token"])[0] == 401)
+    if extra.get("kind") == "hit":
+        s = before
+        for _ in range(60):                   # the party's page comes off the Tree in the background
+            time.sleep(2)
+            s = turn.load_state()
+            if s["round"] > before["round"] and not turn.locked():
+                break
+        note = s["events"][-1]
+        check("closing in the middle of a round ends the party's round",
+              s["round"] == before["round"] + 1 and s["hits"] == 0 and note.get("kind") == "note" and "party is over" in note["name"], note["name"])
+        check("the party's page is kept for the party, and the Tree is clean for everyone else",
+              bool(note.get("keep")) and turn.tree_hash() == s["base_hash"], "kept as %s" % note.get("keep"))
+    else:
+        print("   (the extra wish was a %s, so closing in the middle of a round was not tried)" % extra.get("kind"))
     the_room_by_itself()
     print("roomtest:", "ALL PASS" if not bad else "%d FAILED" % bad)
     return 1 if bad else 0
