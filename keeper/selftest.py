@@ -14,12 +14,22 @@ import time
 
 import turn
 
+LEFT = "/home/sprite/tree/tools/left-behind"
+
+# A page that tries to reach other addresses from inside the check's browser, which runs on the Keeper.
+ESCAPE = ("<script>fetch('https://example.com/burst-check-test').catch(()=>{});"
+          "new Image().src='http://sprite.internal/burst-check-test';"
+          "setTimeout(()=>{location.href='https://example.com/burst-check-test'},400)</script>")
+
 NASTY = [
     ("a page that never finishes loading", "loads",
      {"html": "<script>while(true){}</script>"}),
     # The web server then shows a folder listing, so it "loads" but the sign is gone.
     ("the page file is deleted", "sign",
      {"shell": "rm -f /home/sprite/tree/site/index.html"}),
+    # The rewind puts the whole machine back, not only the page's folder. LEFT is looked for afterwards.
+    ("a file is left outside the site folder", "sign",
+     {"shell": "echo x > %s; rm -f /home/sprite/tree/site/index.html" % LEFT}),
     ("far too much glitter", "fast",
      {"html": "<canvas id=g style='position:fixed;inset:0;pointer-events:none'></canvas><script>"
               "(function(){const c=document.getElementById('g');c.width=innerWidth;c.height=innerHeight;"
@@ -56,13 +66,34 @@ def main():
         result = turn.run_check("selftest.jpg")
         caught = (not result["ok"]) and rule in result["failed"]
 
+        stray = LEFT in deco["shell"]
+        if stray:
+            code, there = turn.tree_exec("ls %s 2>/dev/null | wc -l" % LEFT)
+            caught = caught and code == 0 and there.strip() == "1"      # the stray file really was written
+
         back, secs, tries = turn.rewind(state)   # true only if the files match the clean ones
         after = turn.run_check("selftest.jpg") if back else {"ok": False}
+        if stray:
+            code, left = turn.tree_exec("ls %s 2>/dev/null | wc -l" % LEFT)
+            back = back and code == 0 and left.strip() == "0"           # and the rewind took it away again
+            after = after if back else {"ok": False}
 
         ok = caught and after["ok"]
         bad += 0 if ok else 1
         print("%-40s %s  burst by rule '%s' (%s), rewound in %.1f s (%d try), files match clean: %s, check passes: %s"
               % (name, "PASS" if ok else "FAIL", rule, result.get("reason") or "NOT CAUGHT", secs, tries, back, after["ok"]))
+
+    # The check's browser runs on the Keeper. A page may talk to the Tree and to nothing else.
+    deco = {"name": "a page that tries to leave", "html": ESCAPE, "files": [], "shell": ""}
+    payload = base64.b64encode(json.dumps(deco).encode()).decode()
+    turn.tree_exec("echo %s | base64 -d > /tmp/deco.json && python3 /home/sprite/tree/tools/apply.py /tmp/deco.json" % payload)
+    result = turn.run_check("selftest.jpg")
+    m = result.get("metrics", {})
+    held = m.get("refused", 0) >= 3 and not m.get("left")
+    back, secs, tries = turn.rewind(state)
+    bad += 0 if held and back else 1
+    print("%-40s %s  %d tries to reach another address were refused, the browser stayed on the Tree: %s, rewound: %s"
+          % (deco["name"], "PASS" if held and back else "FAIL", m.get("refused", 0), not m.get("left"), back))
 
     # The tree is clean now. If a round was in play, end it, so the score matches the tree.
     if turn.load_state()["hits"]:

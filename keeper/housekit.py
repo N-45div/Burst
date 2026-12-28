@@ -244,7 +244,7 @@ def wish_decoration(wish, state, player=None, bolder=0):
     token = hashlib.md5(("%s|%s|%s" % (wish, state.get("round", 0), hit)).encode()).hexdigest()
     uid = "hk%d%s" % (hit, token[:5])
     piece = build(pictures or PLAIN, move, bold, int(token[5:12], 16), uid)
-    label = (player + ": " if player else "") + wish
+    label = wish          # the wish only: the page is public, so a guest's name is never written on it
     short = wish[:60] + ("..." if len(wish) > 60 else "")
     return {"name": "%s, %s" % (short, SAYS[move]), "by": "the house", "files": [], "shell": "",
             "html": piece + "\n" + ribbon(label[:80], hit),

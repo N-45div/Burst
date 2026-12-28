@@ -2,7 +2,7 @@
    Night-blue ground, one sunny yellow, big round letters that can be read from across a room. */
 *{box-sizing:border-box}
 :root{--ground:#14122B;--panel:#1F1C3F;--line:#35316A;--text:#fff;--muted:#C4C1E6;--sun:#FFD23F;--coral:#FF7A6B;--mint:#6FE3BC;--sky:#9CC3FF}
-body{margin:0;background:var(--ground);color:var(--text);font-family:'Nunito',system-ui,'Segoe UI',sans-serif;font-size:18px;line-height:1.4}
+body{margin:0;background:var(--ground);color:var(--text);font-family:'Nunito',system-ui,'Segoe UI',sans-serif;font-size:18px;line-height:1.4;overflow-wrap:break-word}
 h1,h2,.big,.brand,.code{font-family:'Fredoka','Nunito',system-ui,sans-serif}
 h1{margin:0;font-weight:600;font-size:32px;line-height:1.1}
 h2{margin:0 0 10px;font-weight:600;font-size:24px}

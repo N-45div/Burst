@@ -39,7 +39,8 @@ WISH_CHARS = 200
 AWAY_AFTER = 15          # seconds without a sign of life before a player is skipped
 
 LOCK = threading.RLock()
-bad_joins = []
+bad_joins = {}           # who sent wrong codes, and when
+undressing = None        # the thread that puts the Christmas tree back after a party
 
 
 class Refused(Exception):
@@ -101,9 +102,34 @@ def run_turn(*args):
     return r
 
 
+def recover():
+    """The web server starts. A turn that was cut off by the restart has nobody left to finish it."""
+    with LOCK:
+        room = load()
+        if room and room.get("status") != "idle":
+            b = room.get("building") or {}
+            room["status"], room["building"] = "idle", None
+            room["last"] = {"kind": "miss", "player": b.get("player", ""), "wish": b.get("wish", ""), "t": time.time(),
+                            "why": "The Keeper was restarted. Try again."}
+            save(room)
+
+
+def forget(hit_list=True):
+    """The host wiped the guest book. The room and the hit list forget the guests too."""
+    with LOCK:
+        room = load()
+        if room:
+            room.pop("welcome", None)
+            if not is_open(room):
+                room["players"], room["last"], room["building"] = [], None, None
+            save(room)
+    if hit_list:
+        threading.Thread(target=run_turn, args=("--forget",), daemon=True).start()
+
+
 # ---- the host -----------------------------------------------------------
 
-def open_room(sign=None, picture=None):
+def open_room(sign=None, picture=None, tz=None):
     """Start a party. The piñata is rewound first, so the party gets a fresh one.
 
     The host may say what the party celebrates. Those words go on the sign, and they are what must stay readable.
@@ -112,8 +138,15 @@ def open_room(sign=None, picture=None):
         room = load()
         if is_open(room):
             return room
+        if undressing is not None:
+            undressing.join()          # the last party's page comes off before this one goes on
         sign = " ".join("".join(c for c in (sign or "") if c.isprintable() and c not in "<>").split())[:SIGN_CHARS]
         picture = picture if picture in PICTURES else "tree"
+        try:
+            off = max(-840, min(840, int(tz)))     # the host's clock, in minutes from UTC
+        except (TypeError, ValueError):
+            off = 0
+        run_turn("--undress")          # a party that ran out without Close may still be on the Tree
         run_turn("--reset", "round ended early: a party started")
         if sign and (sign, picture) != ("Merry Christmas", "tree"):
             if run_turn("--dress", sign, "--emoji", PICTURES[picture]).returncode != 0:
@@ -123,6 +156,7 @@ def open_room(sign=None, picture=None):
         room = {"open": True, "code": "".join(secrets.choice(LETTERS) for _ in range(4)),
                 "sign": sign or "Merry Christmas", "picture": PICTURES[picture if sign else "tree"], "dressed": bool(sign),
                 "opened": time.time(), "closes": time.time() + ROOM_HOURS * 3600,
+                "day": time.strftime("%Y-%m-%d", time.gmtime(time.time() - off * 60)),   # one party, one day: the host's
                 "players": [], "turn": 0, "status": "idle", "building": None,
                 "last": None, "wishes_used": 0}
         save(room)
@@ -130,14 +164,19 @@ def open_room(sign=None, picture=None):
 
 
 def close_room():
+    global undressing
     with LOCK:
         room = load()
         if room:
             was_dressed = room.get("open") and room.get("dressed")
             room["open"] = False
+            # A closed room keeps nothing about its guests. The guest book is the only memory.
+            room["players"], room["last"], room["building"], room["status"] = [], None, None, "idle"
+            room.pop("welcome", None)
             save(room)
             if was_dressed:    # put the Christmas tree back, without making the host wait
-                threading.Thread(target=run_turn, args=("--undress",), daemon=True).start()
+                undressing = threading.Thread(target=run_turn, args=("--undress",), daemon=True)
+                undressing.start()
 
 
 def skip():
@@ -169,28 +208,45 @@ def locate(player_id, city):
                 me["city"] = place["name"]      # the town could not be looked up right now: its name stays, with no light
             else:
                 me["city"] = ""      # not a place we could find: no light on the map
+            hello = room.get("welcome")
+            if hello and hello.get("name") == me["name"]:
+                hello["city"] = me["city"]      # the big screen's greeting shows the same
             save(room)
+            if place:
+                guests.set_city(me.get("book", me["name"]), place["name"])     # the book keeps a town, never raw typing
 
 
-def join(code, name, city=None, who=None):
+def join(code, name, city=None, who=None, caller=""):
     with LOCK:
         now = time.time()
-        bad_joins[:] = [t for t in bad_joins if now - t < 60]
-        if len(bad_joins) >= 20:
+        # Wrong codes are counted for each caller, so one stranger cannot lock the friends out.
+        for k in list(bad_joins):
+            bad_joins[k] = [t for t in bad_joins[k] if now - t < 60]
+            if not bad_joins[k]:
+                del bad_joins[k]
+        if (caller and len(bad_joins.get(caller, [])) >= 10) or sum(len(v) for v in bad_joins.values()) >= 60:
             raise Refused("Too many wrong codes. Wait a minute.")
         room = load()
         if not is_open(room) or (code or "").strip().upper() != room["code"]:
-            bad_joins.append(now)
+            bad_joins.setdefault(caller, []).append(now)
             raise Refused("That code does not open a room.")
-        name = " ".join("".join(c for c in (name or "") if c.isprintable()).split())[:16]
+        # A first name only: the first word of what was typed.
+        parts = "".join(c for c in (name or "") if c.isprintable() and c not in "<>").split()
+        name = parts[0][:16] if parts else ""
         if not name:
             raise Refused("Type a name first.")
         if len(room["players"]) >= MAX_PLAYERS:
+            # A seat taken by a join that never came back to look at the room is given away.
+            current = whose_turn(room)
+            room["players"] = [p for p in room["players"] if p.get("polled") or now - p["seen"] < 30]
+            room["turn"] = room["players"].index(current) if current in room["players"] else 0
+        if len(room["players"]) >= MAX_PLAYERS:
             raise Refused("The room is full.")
         # The guest book knows returning guests: who they are and where they live need not be typed again.
-        who, city = guests.clean_who(who), places.clean(city)
-        card = guests.came(name, who, city, room.get("sign", "Merry Christmas"))
-        who, city = card["who"], city or places.clean(card["city"])
+        # What was typed in the city box goes in the book only after it was found to be a place (see locate).
+        who, typed = guests.clean_who(who), places.clean(city)
+        card = guests.came(name, who, "", room.get("sign", "Merry Christmas"), room.get("day"))
+        who, city = card["who"], typed or places.clean(card["city"])
         taken = {p["name"].lower() for p in room["players"]}
         base, n = name, 2
         while name.lower() in taken:
@@ -201,7 +257,7 @@ def join(code, name, city=None, who=None):
             player["who"] = who
         if city:
             player["city"] = city
-        room["welcome"] = dict(card, name=name, t=now)        # the big screen greets them
+        room["welcome"] = dict(card, name=name, t=now, city=city or "")        # the big screen greets them
         room["players"].append(player)
         save(room)
     if city:
@@ -255,7 +311,7 @@ def view(token):
         me = next((p for p in room["players"] if p["id"] == token), None)
         if not me:
             return None
-        me["seen"] = time.time()
+        me["seen"], me["polled"] = time.time(), True
         save(room)
         return describe(room, me)
 
@@ -329,20 +385,29 @@ def play(player_id, name, text, city=""):
     last = {"kind": "miss", "player": name, "wish": text, "t": time.time(),
             "why": "The AI could not build that. Try again."}
     try:
-        run_turn("--wish", text, "--player", name, *(["--city", city] if city else []))
+        said = ""
+        try:
+            said = run_turn("--wish", text, "--player", name, *(["--city", city] if city else [])).stdout
+        except subprocess.TimeoutExpired:
+            print("party turn ran out of time", flush=True)     # its burst may still be written down: look
+        if "STUCK" in said:
+            last["why"] = "The page is still being put back. Try again in a minute."
         events = json.load(open(STATE, encoding="utf-8"))["events"]
         mine = [e for e in events if e.get("player") == name and e.get("wish") == text and e["t"] >= started]
         if mine:
             e = mine[-1]
             last = {"kind": "hit" if e["ok"] else "burst", "player": name, "wish": text, "t": time.time(),
                     "name": e["name"], "hit": e["hit"], "round": e["round"], "reason": e.get("reason", ""),
-                    "shot": e.get("shot", ""), "restore_s": e.get("restore_s"), "survived": e.get("survived"),
+                    "shot": e.get("shot", ""), "restore_s": e.get("restore_s"), "restored": e.get("restored"),
+                    "survived": e.get("survived"),
                     "memory": e.get("memory"), "city": city, "house": bool(e.get("fallback")), "keep": e.get("keep", "")}
     except Exception as e:
         last["why"] = "Something went wrong on the Keeper. Try again."
         print("party turn failed:", repr(e)[:200], flush=True)
     with LOCK:
         room = load()
+        if room and not room.get("open"):
+            return                      # the room was closed while this wish was built: nothing is written back
         if room:
             players = room["players"]
             index = next((i for i, p in enumerate(players) if p["id"] == player_id), None)
@@ -350,7 +415,7 @@ def play(player_id, name, text, city=""):
                 try:
                     me = players[index]
                     guests.brought(me.get("book", name), me.get("who", ""), city, room.get("sign", "Merry Christmas"),
-                                   text, last.get("name", ""), last["kind"] == "hit")
+                                   text, last.get("name", ""), last["kind"] == "hit", room.get("day"))
                 except Exception as e:
                     print("guest book: could not write (%s)" % repr(e)[:200], flush=True)
             if index is not None:

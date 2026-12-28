@@ -6,6 +6,8 @@ Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (
 
 > Work in progress. This README says what works today. The full notes, day by day, are in [PLAN.md](PLAN.md).
 
+**Demo:** the two pages are still private while Burst is being tested, so there is no public address yet. This line gets the address when they open. Until then, the pictures and the tests in this repository show what it does.
+
 ## How a party works
 
 1. The host opens a room and types what the party celebrates: "Happy Birthday Maya", "Happy New Year". Those words go on the page.
@@ -16,13 +18,25 @@ Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (
 
 **If the AI cannot be reached** (no allowance left, no answer), the party does not stop. The house builds the wish from its own party box: hand-written pictures and moves, chosen by the words of the wish. The screen says "the house built this". The same check still decides a burst.
 
+## No room code? Have a go
+
+The show page has a corner for a visitor who is alone. Pick one of six ideas, and the house builds it into the live page. Keep going until the page bursts and the computer goes back in time. A visitor's hit never asks the AI, so it costs nothing, and no words typed by a stranger ever reach the page.
+
+When a page bursts, the last version that survived is kept. The burst card links to it, so the people who built it can keep it.
+
+![The show page after a visitor burst it](docs/show-page.jpg)
+
 ## The guest book
 
 Some people do not always remember who came last time. So the big screen does the remembering, kindly:
 
 > 👋 **Maya** is back! Granddaughter, from Pune. Last time: "Happy Birthday Rose". Maya brought "a snowman wearing sunglasses".
 
-A guest can say who they are when they join. The next time, a first name is enough. The host can ask the book things like "who brought the snowman?". It keeps a first name, what the guest says they are, a city and what they asked for. No family names, no addresses, no photos, nothing about health. One button wipes it.
+A guest can say who they are when they join. The next time, a first name is enough. The host can ask the book things like "who brought the snowman?" or "who came last time?".
+
+What it asks for: a first name, what the guest says they are, a city, and it keeps what they asked for. It never asks for a family name, an address, a photo or anything about health. It keeps only the first word of the name, and no city with numbers in it. It cannot check everything people type.
+
+A guest's name is shown only inside the party room. The public page says "a guest asked". Only the host can ask the book. One button wipes it, and the same button takes the guests' wishes, photos and kept pages out of the public hit list.
 
 When no party is on, the AI plays alone on a Christmas tree, one decoration every 15 minutes.
 
@@ -30,8 +44,9 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 
 ## Why this needs Sprites
 
-- **Whole-computer rewind.** The AI may write files and run commands, not only HTML. A checkpoint puts the whole machine back, and a file fingerprint proves it.
+- **Whole-computer rewind.** The AI may write files and run commands, not only HTML. A checkpoint puts the whole machine back. A fingerprint of the page's files proves each rewind. The self-test also leaves a file outside the page's folder, and checks that the rewind takes it away.
 - **Two Sprites, no keys.** The *Tree* serves the page that gets wrecked. It has no keys, no connectors and no internet. The *Keeper* runs the agent and controls the Tree through Sprite grants. No Fly token is on either Sprite.
+- **Where AI-written code runs.** On the Tree, in a sandboxed frame in each viewer's browser, and in the check's browser on the Keeper. That browser may load the Tree's own address and nothing else. The self-test has a page that tries to leave, and proves it cannot.
 - **Connectors.** The model is reached through the Ollama connector, so the key never sits on a Sprite. A Pinecone memory is written but not switched on yet.
 - **Sleep and schedule.** Both Sprites sleep when idle. A Sprite automation wakes the Keeper for each turn.
 
@@ -45,19 +60,46 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 | `keeper/housekit.py` | The house's party box: builds a wish with no AI, when the AI cannot be reached |
 | `keeper/check.py` | The check, in a real headless browser |
 | `keeper/room.py`, `keeper/pages/` | The party room, the phone page and the host screen |
+| `keeper/web.py` | The web server on port 8080: the show page, `/play`, `/host` and the `/tree/` pass-through |
+| `keeper/visitors.py` | The corner of the show page where a visitor with no room code can hit it |
 | `keeper/pages/qr.js`, `sound.js` | A small QR code maker and the game sounds. No libraries, no audio files |
 | `keeper/pages/look.css` | The look of every screen |
 | `keeper/places.py` | A typed city becomes a spot on the map |
 | `keeper/guests.py` | The guest book: who came, who they are, what they brought |
 | `keeper/memory.py` | The Pinecone memory, for decorations and for people (not live yet) |
-| `keeper/*test.py` | Tests that run on the real Sprites, with the real AI when it can be reached |
+| `keeper/*test.py` | Tests that run on the real Sprites, with the real AI when it can be reached. `selftest.py` breaks the page on purpose |
 | `scripts/` | Small `curl` scripts that drive Sprites through the Sprites API |
+
+## Set it up yourself
+
+These are the calls that set up the live one. They were run once, by hand. Nobody has replayed them from zero yet.
+
+1. Put a Sprites token in `.env` (see `scripts/sp.sh`). It stays on your own computer. No token goes onto a Sprite.
+2. Make the two Sprites and label them:
+   `bash scripts/sp.sh POST /sprites '{"name":"burst-tree"}'`, the same for `burst-keeper`, then
+   `bash scripts/sp.sh PUT /sprites/burst-tree '{"labels":["tree"]}'` and `bash scripts/sp.sh PUT /sprites/burst-keeper '{"labels":["keeper"]}'`.
+3. Copy the code: `bash scripts/push.sh burst-tree tree /home/sprite/tree` and `bash scripts/push.sh burst-keeper keeper /home/sprite/keeper`.
+4. Register the two web servers:
+   `bash scripts/sp.sh PUT /sprites/burst-tree/services/http '{"endpoint":{"port":8080,"protocol":"http"},"process":{"argv":["python3","-m","http.server","8080","--bind","0.0.0.0","--directory","/home/sprite/tree/site"]}}'`
+   `bash scripts/sp.sh PUT /sprites/burst-keeper/services/http '{"endpoint":{"port":8080,"protocol":"http"},"process":{"argv":["/bin/sh","-lc","cd /home/sprite/keeper && exec python3 web.py"]}}'`
+5. Let the Keeper drive the Tree. Four grants, one for each of `sprite.exec`, `sprite.checkpoint`, `sprite.restore` and `http`:
+   `bash scripts/sp.sh POST /service-grants '{"id":"keeper-tree","service_name":"sprite.exec","source":{"labels_all":["keeper"]},"target":{"labels_all":["tree"]}}'`
+6. Cut the Tree off from the internet: `bash scripts/sp.sh POST /sprites/burst-tree/policy/network '{"rules":[{"domain":"*","action":"deny"}]}'`
+7. Give the Keeper its browser: `bash scripts/ex.sh burst-keeper "pip install --quiet playwright pillow && playwright install --with-deps chromium" 600000`
+8. In the Fly dashboard, add the Ollama connector for Sprites whose name starts with `burst-keeper`. The key is typed into Fly's form and nowhere else.
+9. Make the first clean checkpoint and play one turn: `bash scripts/ex.sh burst-keeper "cd /home/sprite/keeper && python3 turn.py" 300000`
+10. The schedule, one lone turn every 15 minutes:
+    `bash scripts/ex.sh burst-keeper "sprite-env automation create turn --cron '*/15 * * * *' --exec --timeout 300 --after sleep_if_woken -- /bin/sh -lc 'cd /home/sprite/keeper && python3 turn.py >> data/turn.log 2>&1'"`
+11. The host's secret link: `bash scripts/hostlink.sh`.
 
 ## Known limits, said plainly
 
 - No real phone has played yet. All tests so far use pretend phones on the Keeper.
-- A burst clears the whole round. Going back only one step is not built yet.
+- A burst clears the whole round. Going back only one step is not built yet. The last page that survived is kept as a page to look at.
+- The house's party box knows English words only, and the same wish always looks the same.
 - The check looks at one screen size (1280 by 720).
+- While a wish is being checked, the open `/tree/` view already shows it for a few seconds. The big screen and the phones load the live view again only when the turn has finished.
+- Wrong room codes are counted for each caller only if the proxy in front tells the Keeper who is calling. That has not been checked on a public page yet.
 - The Pinecone memory has never run against Pinecone.
 
 ## Built with AI help

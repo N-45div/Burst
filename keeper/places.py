@@ -111,8 +111,8 @@ def find(city):
     """
     city = clean(city)
     key = plain(city)
-    if not key:
-        return None
+    if not key or any(c.isdigit() for c in city):
+        return None          # a town has no numbers in it: a street address or map numbers are never kept
     name = KNOWN.get(key) or OTHER_NAMES.get(key)
     if name:
         lat, lon, tz = CITIES[name]

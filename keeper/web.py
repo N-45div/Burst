@@ -11,6 +11,7 @@ import html
 import json
 import os
 import re
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -61,6 +62,8 @@ def load_state():
 
 
 def rewind_note(x):
+    if x.get("rewinding"):
+        return "The whole computer is going back in time right now."
     if x.get("restored") is False:
         return "The rewind did not work this time. " + html.escape(x.get("note", ""))
     return "The whole computer went back in time in %s s." % x.get("restore_s", "?")
@@ -83,9 +86,11 @@ def seen_note(x):
 
 
 def shot_img(x):
-    """The picture of the burst, or a note when the page was too frozen to photograph."""
+    """The picture of the burst, or a note when there is none."""
     if x.get("shot") and os.path.isfile(os.path.join(SHOTS, x["shot"])):
         return '<img loading="lazy" src="/shots/%s" alt="the page at the moment it burst">' % html.escape(x["shot"])
+    if x.get("wiped"):
+        return '<p><small>No picture: it was wiped together with the guest book.</small></p>'
     return '<p><small>No picture: the page was too frozen to photograph.</small></p>'
 
 
@@ -95,6 +100,11 @@ def keep_link(x, words):
     if re.fullmatch(r"r\d{3,6}", name) and os.path.isfile(os.path.join(KEEPS, name + ".html")):
         return '<a href="/keep/%s" target="_blank" rel="noopener">%s</a>' % (name, words)
     return ""
+
+
+def asker(x):
+    """Who asked for a decoration, as the public page may say it. A guest's name stays inside the party room."""
+    return "a visitor" if x.get("player") == "A visitor" else "a guest"
 
 
 def page():
@@ -109,14 +119,14 @@ def page():
         '<p><b>Round %d burst after %d hits.</b><br>The last hit was %s.<br>'
         '<small>Why: %s%s. %s</small></p>%s</div>'
         % (shot_img(x), x["round"], x.get("survived", x["hit"] - 1),
-           e(x["name"]) + (" (%s asked for \u201c%s\u201d and won the round)" % (e(x["player"]), e(x.get("wish", ""))) if x.get("player") else ""),
+           e(x["name"]) + (" (%s asked for \u201c%s\u201d and won the round)" % (asker(x), e(x.get("wish", ""))) if x.get("player") else ""),
            e(x["reason"]), seen_note(x), rewind_note(x) + memory_note(x),
            "<p>" + keep_link(x, "See the last page that survived") + "</p>" if keep_link(x, "x") else "")
         for x in bursts[:24]) or "<p>No bursts yet. Give it time.</p>"
 
     def who(x):
         if x.get("player"):
-            return "%s asked: \u201c%s\u201d%s" % (x["player"], x.get("wish", ""), " (built by the house)" if x.get("fallback") else "")
+            return "%s asked: \u201c%s\u201d%s" % (asker(x).capitalize(), x.get("wish", ""), " (built by the house)" if x.get("fallback") else "")
         return x.get("by", "")
 
     def result(x):
@@ -179,7 +189,8 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 // The check judges the page on a 1280 by 720 screen. Show exactly that picture, shrunk to fit.
 function fit() { document.querySelectorAll('.stage').forEach(s => { const f = s.querySelector('iframe'); if (f) f.style.transform = 'scale(' + s.clientWidth / 1280 + ')'; }); }
 addEventListener('resize', fit); fit();
-let lastT = 0, score = '', seenOnce = false, sending = false;
+let lastT = 0, score = '', seenOnce = false, sending = false, again = 0;
+function fresh() { $('live').src = '/tree/?t=' + Date.now(); redraw(); }      // the live page, the album and the table
 function deal() {      // six of the house's ideas; a new hand after every hit
   const pool = IDEAS.slice(); let h = '';
   for (let i = 0; i < 6 && pool.length; i++) h += '<button class="quiet" type="button">' + esc(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]) + '</button>';
@@ -209,7 +220,7 @@ function drawLast(l) {
                                      : '<p><b>No hit.</b> ' + esc(l.why) + '</p>';
   }
 }
-async function history() {     // the album and the table, fresh from this same page
+async function redraw() {     // the album and the table, fresh from this same page
   try {
     const doc = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html');
     for (const id of ['album', 'rows']) if (doc.getElementById(id)) $(id).innerHTML = doc.getElementById(id).innerHTML;
@@ -224,18 +235,28 @@ async function tick() {
   if (v.last && v.last.t !== lastT) {
     lastT = v.last.t;
     if (seenOnce || Date.now() / 1000 - v.last.t < 120) drawLast(v.last);     // not a stranger's result from hours ago
-    if (seenOnce) deal();
+    if (seenOnce) { deal(); fresh(); }
   }
   const working = v.status === 'working' && v.building;
   $('vStatus').textContent = v.party ? 'A party is on. Watch it live.' : working ? 'The house is building “' + v.building.idea + '”...'
     : v.wait ? 'Next hit in ' + v.wait + ' s' : 'Pick one thing to add';
   $('vIdeas').querySelectorAll('button').forEach(b => { b.disabled = !!(v.party || working || v.wait); });
+  // A burst is counted a few seconds before its rewind is done. So look now, and once more when it is.
   const now = v.round + ':' + v.hits + ':' + v.bursts;
-  if (now !== score) { if (seenOnce) { $('live').src = '/tree/?t=' + Date.now(); history(); } score = now; }
+  if (now !== score) { if (seenOnce) { fresh(); clearTimeout(again); again = setTimeout(fresh, 7000); } score = now; }
   seenOnce = true;
 }
 deal(); tick(); setInterval(tick, 2000);
 """
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None          # the Tree may not send the Keeper anywhere else
+
+
+TREE = urllib.request.build_opener(NoRedirect)
+TREE_MAX = 5000000
 
 
 def tree_page(path):
@@ -245,13 +266,37 @@ def tree_page(path):
     as a stranger even here, so it can never read anything that belongs to this site.
     """
     try:
-        with urllib.request.urlopen(TREE_URL.rstrip("/") + "/" + path.lstrip("/"), timeout=10) as r:
-            return 200, r.read(), r.headers.get("Content-Type", "text/html")
+        with TREE.open(TREE_URL.rstrip("/") + "/" + path.lstrip("/"), timeout=10) as r:
+            body = r.read(TREE_MAX + 1)
+            if len(body) > TREE_MAX:
+                raise ValueError("the Tree's answer is too big")
+            return 200, body, r.headers.get("Content-Type", "text/html")
     except Exception:
         return 502, b"<body style='background:#241B5C;color:#fff;font-family:sans-serif'><p>The tree is being rewound...</p></body>", "text/html"
 
 
+def public_state():
+    """The score and the hit list, as anyone may read them. A guest's name and city are never in it."""
+    s = load_state()
+    keep = ("round", "hits", "record", "bursts", "total_hits", "last_restore_s")
+    out = {k: s.get(k) for k in keep}
+    out["events"] = [{k: ("a guest" if k == "player" and v != "A visitor" else v) for k, v in x.items()
+                      if k not in ("city", "ai", "memory", "rewinding")} for x in s["events"]]
+    return out
+
+
+def caller_of(handler):
+    """Who is asking, if the proxy in front says so. Only used to count wrong room codes.
+
+    With no such header everybody looks the same, so "" is returned and only the shared limit counts.
+    """
+    h = handler.headers
+    return (h.get("Fly-Client-IP") or (h.get("X-Forwarded-For") or "").split(",")[0].strip())[:60]
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 20          # a connection that sends nothing is closed, so idle sockets cannot pile up
+
     def send(self, code, body, ctype, sandbox=False):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
@@ -293,7 +338,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/show":
             return self.json(200, visitors.view())
         if path == "/state.json":
-            return self.send(200, json.dumps(load_state()).encode(), "application/json")
+            return self.send(200, json.dumps(public_state()).encode(), "application/json")
         if path.startswith("/shots/"):
             name = os.path.basename(path)
             full = os.path.join(SHOTS, name)
@@ -304,6 +349,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?")[0]
+        # Only real callers say "application/json". A page inside the sandboxed frame cannot send that
+        # across to this site, so AI-written code can never join a room or hit the page by itself.
+        if not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
+            return self.json(415, {"error": "That request could not be read."})
         try:
             size = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(size) or b"{}") if 0 < size <= 4096 else {}
@@ -313,7 +362,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(400, {"error": "That request could not be read."})
         try:
             if path == "/api/join":
-                return self.json(200, room.join(body.get("code"), body.get("name"), body.get("city"), body.get("who")))
+                return self.json(200, room.join(body.get("code"), body.get("name"), body.get("city"), body.get("who"),
+                                                 caller_of(self)))
             if path == "/api/hint":
                 return self.json(200, room.hint(self.headers.get("X-Burst-Token", ""), body.get("wish")))
             if path == "/api/hit":
@@ -327,12 +377,16 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json(403, {"error": "That is not the host link."})
                 if path.endswith("ask"):
                     return self.json(200, guests.ask(str(body.get("q") or "")))
-                return self.json(200, {"forgotten": guests.forget_all()})
+                count = guests.forget_all()
+                # The room and the public hit list forget the guests too. While a test has set the real
+                # guest book aside, the real hit list is left alone: a test wipes only test guests.
+                room.forget(hit_list=not os.path.exists(guests.SPARE))
+                return self.json(200, {"forgotten": count})
             if path in ("/api/host/open", "/api/host/close", "/api/host/skip"):
                 if not room.is_host(self.headers.get("X-Burst-Host", "")):
                     return self.json(403, {"error": "That is not the host link."})
                 if path.endswith("open"):
-                    room.open_room(body.get("sign"), body.get("picture"))
+                    room.open_room(body.get("sign"), body.get("picture"), body.get("tz"))
                 else:
                     {"close": room.close_room, "skip": room.skip}[path.rsplit("/", 1)[1]]()
                 return self.json(200, room.host_view())
@@ -346,4 +400,6 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     room.host_key()
+    guests.heal()           # a test that was killed may have left the real guest book aside
+    room.recover()          # a turn that was cut off by a restart has nobody left to finish it
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

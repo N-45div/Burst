@@ -131,7 +131,7 @@ def main():
         browser.close()
     # Close through the web server, so the server puts the Christmas tree back.
     import urllib.request
-    urllib.request.urlopen(urllib.request.Request(BASE + "/api/host/close", data=b"{}", headers={"X-Burst-Host": room.host_key()}), timeout=30)
+    urllib.request.urlopen(urllib.request.Request(BASE + "/api/host/close", data=b"{}", headers={"X-Burst-Host": room.host_key(), "Content-Type": "application/json"}), timeout=30)
     print("phonetest:", "ALL PASS" if not bad else "%d FAILED" % bad)
     return 1 if bad else 0
 

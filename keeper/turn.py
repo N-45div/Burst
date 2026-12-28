@@ -43,7 +43,10 @@ def now():
 def sprite_env(*args, timeout=180, tries=6):
     """Run sprite-env. Right after a rewind the tree is busy for a few seconds, so try again."""
     for attempt in range(tries):
-        r = subprocess.run(["sprite-env", *args], capture_output=True, text=True, timeout=timeout)
+        try:
+            r = subprocess.run(["sprite-env", *args], capture_output=True, text=True, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return 124, "", "sprite-env gave no answer"
         busy = "bridge request failed" in (r.stdout + r.stderr) and args[:2] != ("sprite", "restore")
         if not busy:
             break
@@ -103,6 +106,13 @@ def rewind(state):
         print("restore try %d: the tree is not clean yet" % attempt)
         time.sleep(3)
     return False, round(time.time() - start, 1), 4
+
+
+def settled(state, secs):
+    """The tree is proven clean again. A burst whose own rewind was cut off now says so on its card."""
+    for e in state["events"]:
+        if e.pop("rewinding", None):
+            e["restored"], e["restore_s"] = True, secs
 
 
 def make_base(state):
@@ -181,6 +191,46 @@ def keep_page(state, page_html=None):
         return ""
 
 
+def forget_people():
+    """The host wiped the guest book. Take the guests out of the hit list too.
+
+    Names, wishes and cities leave every saved turn. Pages and photos from party turns are deleted,
+    because a decoration may show a guest's name. Runs as a turn, so no running turn can write them back.
+    """
+    state = load_state()
+    party_rounds = {e["round"] for e in state["events"] if e.get("player") and e["player"] != "A visitor"}
+    known_rounds = {e["round"] for e in state["events"]}
+    for e in state["events"]:
+        if e["round"] in party_rounds:
+            e.pop("keep", None)
+        if e.get("player") and e["player"] != "A visitor":
+            if e.get("shot"):
+                try:
+                    os.remove(os.path.join(SHOTS, os.path.basename(e["shot"])))
+                except OSError:
+                    pass
+                e["shot"], e["wiped"] = "", True
+            e["name"] = "a guest's wish"
+            for k in ("player", "wish", "city"):
+                e.pop(k, None)
+    if os.path.isdir(KEEPS):
+        for f in os.listdir(KEEPS):
+            try:
+                number = int(f[1:].split(".")[0])
+            except ValueError:
+                number = None
+            if number in party_rounds or number not in known_rounds:     # a page nobody can place goes too
+                os.remove(os.path.join(KEEPS, f))
+    state.pop("last_miss", None)
+    save_state(state)
+    try:
+        open(os.path.join(DATA, "turn.log"), "w").close()      # the log names the decorations too
+    except OSError:
+        pass
+    print("the guests were taken out of the hit list")
+    return 0
+
+
 def party_is_on():
     try:
         room = json.load(open(ROOM, encoding="utf-8"))
@@ -198,6 +248,8 @@ def reset_round(reason):
     kept = "" if state.get("stuck") else keep_page(state)
     back, secs, tries = rewind(state)
     state["stuck"] = not back
+    if back:
+        settled(state, secs)
     state["events"].append({"t": now(), "kind": "note", "round": state["round"], "hit": state["hits"], "keep": kept,
                             "name": reason, "by": "the keeper", "ok": True, "reason": "", "metrics": {}, "shot": ""})
     state["round"] += 1
@@ -228,6 +280,8 @@ def undress(state, why="the party is over"):
     state["base_checkpoint"], state["base_hash"] = party["home_checkpoint"], party["home_hash"]
     back, secs, tries = rewind(state)
     state["stuck"] = not back
+    if back:
+        settled(state, secs)
     state.pop("party", None)
     state.pop("sign", None)
     state["events"].append({"t": now(), "kind": "note", "round": state["round"], "hit": state["hits"], "keep": kept,
@@ -255,8 +309,12 @@ def dress(sign, emoji):
     script = base64.b64encode(DRESS.encode()).decode()
     words = base64.b64encode(json.dumps({"sign": html.escape(sign), "emoji": emoji}).encode()).decode()
     code, out = tree_exec("echo %s | base64 -d > /tmp/dress.py && python3 /tmp/dress.py %s" % (script, words))
-    if code != 0 or "dressed" not in out or not make_base(state):
-        print("could not dress the tree:", out[-200:])
+    dressed = code == 0 and "dressed" in out
+    # The new sign must pass the same check as any turn. A sign the check cannot read would burst every hit.
+    os.makedirs(SHOTS, exist_ok=True)
+    seen = run_check("dress.jpg", sign) if dressed else {"ok": False, "reason": "the page could not be changed"}
+    if not seen["ok"] or not make_base(state):
+        print("could not dress the tree (%s): %s" % (seen.get("reason") or "its checkpoint could not be proven", out[-200:]))
         state["base_checkpoint"], state["base_hash"] = home
         state["stuck"] = not rewind(state)[0]
         save_state(state)
@@ -333,6 +391,7 @@ def turn(wish=None, player=None, city=None, visitor=False):
             print("STUCK: the tree could not be rewound. No turn played.")
             return 1
         state["stuck"] = False
+        settled(state, secs)
         save_state(state)
         print("the tree is clean again after %.1f s" % secs)
 
@@ -360,6 +419,14 @@ def turn(wish=None, player=None, city=None, visitor=False):
     # Add the decoration to the live page.
     payload = base64.b64encode(json.dumps(deco).encode()).decode()
     code, applied = tree_exec("echo %s | base64 -d > /tmp/deco.json && python3 /home/sprite/tree/tools/apply.py /tmp/deco.json" % payload)
+    if code != 0:
+        # The decoration may never have reached the page. If the page is proven unchanged, it is a miss, not a hit.
+        again, after = tree_exec("cat " + SITE + "/index.html")
+        if page_code == 0 and again == 0 and after == page_html:
+            state["last_miss"] = {"t": now(), "why": "the decoration could not be added to the page"}
+            save_state(state)
+            print("MISS: the decoration was not added (%s)" % applied[-200:].strip())
+            return 0
 
     stamp = "r%03d-h%03d" % (state["round"], state["hits"] + 1)
     result = run_check(stamp + ".jpg", state.get("sign"))
@@ -388,22 +455,30 @@ def turn(wish=None, player=None, city=None, visitor=False):
     else:
         # The piñata bursts. The page as it was before this hit is the last one that survived: keep it.
         event["keep"] = keep_page(state, page_html if page_code == 0 else "")
+        # Write the burst down first. If this turn is cut off during the rewind, the burst still counts,
+        # and the next turn knows the tree is not clean yet.
+        burst_round, survived = state["round"], state["hits"]
+        event["survived"], event["restored"], event["rewinding"] = survived, False, True
+        state["events"].append(event)
+        state["bursts"] += 1
+        state["round"] += 1
+        state["hits"] = 0
+        state["stuck"] = True
+        save_state(state)
         # Then rewind the whole tree to the start of the round.
         back, secs, tries = rewind(state)
+        event.pop("rewinding", None)
         event["restore_s"] = secs
         event["restored"] = back
         event["restore_tries"] = tries
         state["stuck"] = not back
-        event["survived"] = state["hits"]
         state["last_restore_s"] = event["restore_s"]
-        state["bursts"] += 1
         print("BURST in round %d after %d hits: %s (%s). %s in %.1f s."
-              % (state["round"], state["hits"], deco["name"], result.get("reason"),
+              % (burst_round, survived, deco["name"], result.get("reason"),
                  "Rewound and proven clean" if back else "REWIND FAILED", event["restore_s"]))
-        state["round"] += 1
-        state["hits"] = 0
 
-    state["events"].append(event)
+    if result["ok"]:
+        state["events"].append(event)
     if not visitor:
         state["remembered"] = state.get("remembered", 0) + memory.remember([event])
     save_state(state)
@@ -411,7 +486,22 @@ def turn(wish=None, player=None, city=None, visitor=False):
 
 
 def locked():
-    return os.path.exists(LOCK) and time.time() - os.path.getmtime(LOCK) < 600
+    """True while another turn is running. A lock left behind by a turn that was killed does not count."""
+    try:
+        if time.time() - os.path.getmtime(LOCK) >= 600:
+            return False
+        pid = int(open(LOCK).read().strip() or 0)
+    except (OSError, ValueError):
+        return os.path.exists(LOCK)
+    if pid <= 0 or os.name != "posix":
+        return True
+    try:
+        os.kill(pid, 0)               # asks only whether that turn is still alive
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
 
 
 if __name__ == "__main__":
@@ -425,6 +515,7 @@ if __name__ == "__main__":
     ap.add_argument("--dress", metavar="SIGN")
     ap.add_argument("--emoji", default="\U0001F384")
     ap.add_argument("--undress", action="store_true")
+    ap.add_argument("--forget", action="store_true", help="take the guests out of the hit list (the host's wipe)")
     ap.add_argument("--newbase", metavar="PAGE", help="a new clean page for the Tree, from this file")
     ap.add_argument("--why", default="the page got a new look")
     args = ap.parse_args()
@@ -435,12 +526,13 @@ if __name__ == "__main__":
     if args.visitor and args.visitor not in housekit.IDEAS:
         print("that is not one of the house's ideas")
         sys.exit(2)
-    while locked() and (args.wish or args.visitor or args.reset or args.dress or args.undress or args.newbase) and waited < 240:
+    lone = not (args.wish or args.visitor or args.reset or args.dress or args.undress or args.newbase or args.forget)
+    while locked() and not lone and waited < 240:
         time.sleep(2)
         waited += 2
     if locked():
         print("another turn is running")
-        sys.exit(1 if args.wish or args.visitor else 0)
+        sys.exit(0 if lone else 1)       # only the AI playing alone may skip its turn quietly
     open(LOCK, "w").write(str(os.getpid()))
     try:
         if args.reset:
@@ -449,10 +541,15 @@ if __name__ == "__main__":
             sys.exit(dress(args.dress, args.emoji))
         if args.undress:
             sys.exit(0 if undress(load_state()) else 1)
+        if args.forget:
+            sys.exit(forget_people())
         if args.newbase:
             sys.exit(new_base(args.newbase, args.why))
         if args.visitor:
             sys.exit(turn(args.visitor, "A visitor", visitor=True))
         sys.exit(turn(args.wish, args.player, args.city))
     finally:
-        os.remove(LOCK)
+        try:
+            os.remove(LOCK)
+        except OSError:
+            pass

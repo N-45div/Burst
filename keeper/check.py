@@ -12,6 +12,7 @@ import io
 import json
 import sys
 import time
+from urllib.parse import urlsplit
 
 from PIL import Image
 
@@ -75,8 +76,24 @@ def check(url, shot=None):
     m = {}
     failed = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(args=["--no-sandbox"])
-        page = browser.new_page(viewport={"width": 1280, "height": 720})
+        # The page under test is written by an AI. This browser runs on the Keeper, so the page may
+        # talk to the Tree and to nothing else: every other address is refused, by name and by request.
+        home = urlsplit(url)
+        browser = p.chromium.launch(args=["--no-sandbox",
+                                          "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE " + (home.hostname or "localhost")])
+        context = browser.new_context(viewport={"width": 1280, "height": 720})
+
+        def only_the_tree(route):
+            u = urlsplit(route.request.url)
+            if u.scheme in ("data", "blob", "about") or (u.scheme, u.netloc) == (home.scheme, home.netloc):
+                route.continue_()
+            else:
+                refused.append(route.request.url[:120])
+                route.abort()
+
+        refused = []
+        context.route("**/*", only_the_tree)
+        page = context.new_page()
         js_errors = []
         page.on("pageerror", lambda e: js_errors.append(str(e)[:160]))
 
@@ -127,7 +144,13 @@ def check(url, shot=None):
                 failed.append("sign")
 
         m["js_errors"] = len(js_errors)
-        if shot:
+        if refused:
+            m["refused"] = len(refused)          # how many times the page tried to reach another address
+        at = urlsplit(page.url)
+        still_home = (at.scheme, at.netloc) == (home.scheme, home.netloc)
+        if not still_home:
+            m["left"] = True                     # the page went somewhere else: no photo of that is ever kept
+        if shot and still_home:
             try:
                 page.screenshot(path=shot, type="jpeg", quality=70, timeout=10000)
             except Exception:
