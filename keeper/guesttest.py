@@ -9,7 +9,9 @@ Usage: python3 guesttest.py
 """
 import json
 import os
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -93,8 +95,61 @@ def main():
     r = room.load() or {}
     check("the closed room forgets its players too", not r.get("players") and not r.get("welcome") and not r.get("last"))
     wipe_the_hit_list()
+    ask_by_words()
+    a_killed_test()
     print("guesttest:", "ALL PASS" if not bad else "%d FAILED" % bad)
     return 1 if bad else 0
+
+
+def ask_by_words():
+    """The plain word search, on a book written here. (The real book is set aside while this test runs.)"""
+    def book(rows):
+        b = {}
+        for name, who, party, day, wish in rows:
+            g = b.setdefault(name.lower(), {"name": name, "who": who, "city": "", "visits": [], "brought": []})
+            if {"day": day, "party": party} not in g["visits"]:
+                g["visits"].append({"day": day, "party": party})
+            if wish:
+                g["brought"].append({"day": day, "party": party, "wish": wish, "built": "", "held": True})
+        guests.save(b)
+
+    def who(q):
+        return [r["who"] for r in guests.by_words(q)]
+
+    book([("Rose", "aunt", "Merry Christmas", "2026-12-25", "a football"), ("Dev", "", "Merry Christmas", "2026-12-25", "a red rose"),
+          ("Tom", "", "Merry Christmas", "2026-12-25", "a christmas pudding"), ("Maya", "", "Merry Christmas", "2026-12-25", "")])
+    check("a word that is a guest and also a gift finds both", set(who("who brought a rose?")) == {"Rose", "Dev"}, who("who brought a rose?"))
+    check("'who came at Christmas?' names everyone who was there", set(who("who came at Christmas?")) == {"Rose", "Dev", "Tom", "Maya"})
+    check("a question about Tom is still only about Tom", who("what did Tom bring?") == ["Tom"])
+    book([("Maya", "", "Happy Birthday Maya", "2026-12-28", "a kite"), ("Tom", "", "Happy Birthday Maya", "2026-12-28", "a drum"),
+          ("Rose", "", "Happy Birthday Maya", "2026-12-28", "a birthday cake"), ("Dev", "", "Happy Birthday Maya", "2026-12-28", "")])
+    check("'who came to Maya's birthday?' names all four", set(who("who came to Maya's birthday?")) == {"Maya", "Tom", "Rose", "Dev"})
+    check("'what did Maya bring?' is about Maya, also at her own party", who("what did Maya bring?") == ["Maya"], who("what did Maya bring?"))
+    guests.forget_all()
+
+
+def a_killed_test():
+    """A test that was killed leaves the real book set aside. Tried in a folder of its own."""
+    real = (guests.FILE, guests.SPARE, guests.OWNER)
+    one = lambda name: json.dumps({"guests": {name.lower(): {"name": name, "who": "", "city": "", "visits": [], "brought": []}}})
+    with tempfile.TemporaryDirectory() as d:
+        guests.FILE = d + "/guests.json"
+        guests.SPARE, guests.OWNER = guests.FILE + ".real", guests.FILE + ".real.pid"
+        try:
+            alive = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+            open(guests.OWNER, "w").write(str(alive.pid))
+            open(guests.SPARE, "w").write(one("Grandma"))          # the real book, set aside
+            open(guests.FILE, "w").write(one("Testguest"))         # the test's own copy
+            guests.heal()
+            check("while a test runs, nobody takes the real book back", guests.testing() and list(guests.load()) == ["testguest"])
+            alive.kill()
+            alive.wait()
+            check("a killed test is seen as dead", not guests.testing())
+            count = guests.forget_all()
+            check("the wipe after a killed test wipes the real book, not the test's copy",
+                  count == 1 and guests.load() == {} and not os.path.exists(guests.SPARE), "forgot %d" % count)
+        finally:
+            guests.FILE, guests.SPARE, guests.OWNER = real
 
 
 def wipe_the_hit_list():
@@ -127,6 +182,44 @@ def wipe_the_hit_list():
             check("a visitor's burst keeps its photo and its page",
                   os.path.exists(d + "/shots/r008-h001.jpg") and os.path.exists(d + "/keeps/r008.html") and s["events"][2].get("keep") == "r008")
             check("the score is not touched by the wipe", (s["round"], s["bursts"], s["record"], len(s["events"])) == (9, 2, 2, 3))
+
+            # A plain party ended in the middle of a round, and a visitor hit the same page afterwards.
+            rewinds = []
+            turn.rewind = lambda state: rewinds.append(1) or (True, 0.1, 1)
+            turn.party_is_on = lambda: False
+            for f in ("shots/r012-h001.jpg", "shots/r012-h002.jpg", "shots/dress.jpg", "shots/r003-h001.jpg", "keeps/r003.html"):
+                open(os.path.join(d, f), "w").write("x")
+            turn.save_state({"round": 12, "hits": 2, "record": 2, "bursts": 2, "total_hits": 5, "base_checkpoint": "base-1", "events": [
+                dict(plain, t="t1", round=12, hit=1, name="Cool Snowman", by="glm", ok=True, shot="r012-h001.jpg", player="Maya", wish="a snowman"),
+                dict(plain, t="t2", round=12, hit=2, name="fireworks, popping", by="the house", ok=True, shot="r012-h002.jpg",
+                     player="A visitor", wish="fireworks")]})
+            turn.forget_people()
+            s = turn.load_state()
+            check("a later hit on a party's page loses its photo too",
+                  not os.path.exists(d + "/shots/r012-h002.jpg") and s["events"][1]["shot"] == "" and s["events"][1].get("wiped") is True)
+            check("the photo of a party's own sign and files nobody can place go too",
+                  not any(os.path.exists(d + f) for f in ("/shots/dress.jpg", "/shots/r003-h001.jpg", "/keeps/r003.html")))
+            check("a party's page still on the Tree is taken down, and not kept",
+                  rewinds == [1] and (s["round"], s["hits"]) == (13, 0) and not os.path.exists(d + "/keeps/r012.html"), "round %s" % s["round"])
+
+            # The wipe is pressed while the party is still on: the page stays for the party, but is never kept.
+            turn.party_is_on = lambda: True
+            turn.save_state({"round": 20, "hits": 1, "record": 2, "bursts": 2, "total_hits": 6, "base_checkpoint": "base-1", "events": [
+                dict(plain, t="t1", round=20, hit=1, name="Cool Snowman", by="glm", ok=True, shot="", player="Maya", wish="a snowman")]})
+            turn.forget_people()
+            s = turn.load_state()
+            check("a wipe in the middle of a party leaves the party its page", rewinds == [1] and (s["round"], s["hits"]) == (20, 1))
+            check("but that round's page is never kept", turn.keep_page(s, "<html>the party's page</html>") == "" and not os.path.exists(d + "/keeps/r020.html"))
+            open(d + "/shots/r020-h002.jpg", "w").write("x")
+            s["events"].append(dict(plain, t="t2", round=20, hit=2, name="stars", by="the house", ok=True, shot="r020-h002.jpg",
+                                    player="A visitor", wish="stars everywhere"))
+            s["hits"] = 2
+            turn.save_state(s)
+            turn.party_is_on = lambda: False
+            turn.forget_people()
+            s = turn.load_state()
+            check("a second wipe still knows the round was a party's",
+                  not os.path.exists(d + "/shots/r020-h002.jpg") and rewinds == [1, 1] and s["round"] == 21)
         finally:
             turn.DATA, turn.STATE, turn.SHOTS, turn.KEEPS = real
 

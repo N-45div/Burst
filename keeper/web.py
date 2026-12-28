@@ -189,8 +189,9 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 // The check judges the page on a 1280 by 720 screen. Show exactly that picture, shrunk to fit.
 function fit() { document.querySelectorAll('.stage').forEach(s => { const f = s.querySelector('iframe'); if (f) f.style.transform = 'scale(' + s.clientWidth / 1280 + ')'; }); }
 addEventListener('resize', fit); fit();
-let lastT = 0, score = '', seenOnce = false, sending = false, again = 0;
-function fresh() { $('live').src = '/tree/?t=' + Date.now(); redraw(); }      // the live page, the album and the table
+let lastT = 0, score = '', seenOnce = false, sending = false;
+// The album and the table are drawn again; the live page too, but never while the Tree is being put back.
+function fresh(stuck) { if (!stuck) $('live').src = '/tree/?t=' + Date.now(); redraw(); }
 function deal() {      // six of the house's ideas; a new hand after every hit
   const pool = IDEAS.slice(); let h = '';
   for (let i = 0; i < 6 && pool.length; i++) h += '<button class="quiet" type="button">' + esc(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]) + '</button>';
@@ -228,22 +229,25 @@ async function redraw() {     // the album and the table, fresh from this same p
 }
 async function tick() {
   if (document.hidden) return;          // a tab nobody looks at does not keep the Keeper awake
-  let v;
+  let v, look = false;
   try { v = await (await fetch('/api/show')).json(); } catch (e) { return; }
   $('sRound').textContent = v.round; $('sHits').textContent = v.hits; $('sRecord').textContent = v.record; $('sBursts').textContent = v.bursts;
   $('sRewind').textContent = v.last_restore_s ? Number(v.last_restore_s).toFixed(1) + ' s' : 'none yet';
   if (v.last && v.last.t !== lastT) {
     lastT = v.last.t;
     if (seenOnce || Date.now() / 1000 - v.last.t < 120) drawLast(v.last);     // not a stranger's result from hours ago
-    if (seenOnce) { deal(); fresh(); }
+    if (seenOnce) { deal(); look = true; }
   }
   const working = v.status === 'working' && v.building;
   $('vStatus').textContent = v.party ? 'A party is on. Watch it live.' : working ? 'The house is building “' + v.building.idea + '”...'
     : v.wait ? 'Next hit in ' + v.wait + ' s' : 'Pick one thing to add';
   $('vIdeas').querySelectorAll('button').forEach(b => { b.disabled = !!(v.party || working || v.wait); });
-  // A burst is counted a few seconds before its rewind is done. So look now, and once more when it is.
-  const now = v.round + ':' + v.hits + ':' + v.bursts;
-  if (now !== score) { if (seenOnce) { fresh(); clearTimeout(again); again = setTimeout(fresh, 7000); } score = now; }
+  // A burst is counted before its rewind is done. "stuck" and "rewinding" are part of the score here, so the
+  // page looks once when the burst is counted (the album), and once more when the rewind has ended: the
+  // live page too if the Tree is clean, only the album if the rewind did not work.
+  const now = v.round + ':' + v.hits + ':' + v.bursts + ':' + (v.stuck ? 1 : 0) + (v.rewinding ? 1 : 0);
+  if (now !== score) { look = look || seenOnce; score = now; }
+  if (look) fresh(v.stuck);
   seenOnce = true;
 }
 deal(); tick(); setInterval(tick, 2000);
@@ -288,10 +292,11 @@ def public_state():
 def caller_of(handler):
     """Who is asking, if the proxy in front says so. Only used to count wrong room codes.
 
-    With no such header everybody looks the same, so "" is returned and only the shared limit counts.
+    Only the header Fly's proxy writes itself is used. X-Forwarded-For is a list the caller can start
+    himself, so it is not trusted. With no such header everybody looks the same: "" is returned and
+    only the shared limit counts.
     """
-    h = handler.headers
-    return (h.get("Fly-Client-IP") or (h.get("X-Forwarded-For") or "").split(",")[0].strip())[:60]
+    return (handler.headers.get("Fly-Client-IP") or "").strip()[:60]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -378,9 +383,9 @@ class Handler(BaseHTTPRequestHandler):
                 if path.endswith("ask"):
                     return self.json(200, guests.ask(str(body.get("q") or "")))
                 count = guests.forget_all()
-                # The room and the public hit list forget the guests too. While a test has set the real
-                # guest book aside, the real hit list is left alone: a test wipes only test guests.
-                room.forget(hit_list=not os.path.exists(guests.SPARE))
+                # The room and the public hit list forget the guests too. While a running test has set the
+                # real guest book aside, the real hit list is left alone: a test wipes only test guests.
+                room.forget(hit_list=not guests.testing())
                 return self.json(200, {"forgotten": count})
             if path in ("/api/host/open", "/api/host/close", "/api/host/skip"):
                 if not room.is_host(self.headers.get("X-Burst-Host", "")):

@@ -19,6 +19,7 @@ import decorators
 import guests
 import memory
 import places
+import turn
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
@@ -88,10 +89,11 @@ def game():
             if e.get("city") and not e["ok"]:
                 bursts[e["city"]] = bursts.get(e["city"], 0) + 1
         top = sorted(bursts.items(), key=lambda kv: -kv[1])[:5]
-        return {"round": s["round"], "hits": s["hits"], "record": s["record"],
+        # "stuck" is true while the Tree is being rewound, and after a rewind that did not work.
+        return {"round": s["round"], "hits": s["hits"], "record": s["record"], "stuck": bool(s.get("stuck")),
                 "cities": [{"city": c, "bursts": n} for c, n in top]}
     except Exception:
-        return {"round": 1, "hits": 0, "record": 0}
+        return {"round": 1, "hits": 0, "record": 0, "stuck": False}
 
 
 def run_turn(*args):
@@ -102,21 +104,51 @@ def run_turn(*args):
     return r
 
 
-def recover():
-    """The web server starts. A turn that was cut off by the restart has nobody left to finish it."""
+def current():
+    """The room, if a party is on. A party that ran out of time is closed here like any other,
+    so the room keeps nothing about its guests and the party's page comes off the Tree."""
     with LOCK:
         room = load()
-        if room and room.get("status") != "idle":
-            b = room.get("building") or {}
+        if room and room.get("open") and time.time() >= room["closes"]:
+            close_room()
+            room = load()
+        return room if is_open(room) else None
+
+
+def recover():
+    """The web server starts. A wish that was being built when it stopped still gets its ending."""
+    current()
+    with LOCK:
+        room = load()
+        if not room or room.get("status") == "idle":
+            return
+        b = room.get("building") or {}
+        if not is_open(room) or not b:
             room["status"], room["building"] = "idle", None
-            room["last"] = {"kind": "miss", "player": b.get("player", ""), "wish": b.get("wish", ""), "t": time.time(),
-                            "why": "The Keeper was restarted. Try again."}
             save(room)
+            return
+    threading.Thread(target=pick_up, args=(room["opened"], b), daemon=True).start()
+
+
+def pick_up(opened, b):
+    """After a restart. The turn may have outlived the server: wait for it, then read what it wrote down."""
+    waited = 0
+    while turn.locked() and waited < 420:
+        time.sleep(2)
+        waited += 2
+    name, text, last = b.get("player", ""), b.get("wish", ""), None
+    try:
+        last = result_of(name, text, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(b.get("t", 0))))
+    except Exception as e:
+        print("after the restart: could not read the score (%s)" % repr(e)[:200], flush=True)
+    write_down(opened, name, last or {"kind": "miss", "player": name, "wish": text, "t": time.time(),
+                                      "why": "The Keeper was restarted. Try again."})
 
 
 def forget(hit_list=True):
     """The host wiped the guest book. The room and the hit list forget the guests too."""
     with LOCK:
+        current()                  # a party that ran out is closed first
         room = load()
         if room:
             room.pop("welcome", None)
@@ -138,6 +170,8 @@ def open_room(sign=None, picture=None, tz=None):
         room = load()
         if is_open(room):
             return room
+        if room and room.get("open"):
+            close_room()               # the last party ran out without Close: it is closed like any other
         if undressing is not None:
             undressing.join()          # the last party's page comes off before this one goes on
         sign = " ".join("".join(c for c in (sign or "") if c.isprintable() and c not in "<>").split())[:SIGN_CHARS]
@@ -168,14 +202,17 @@ def close_room():
     with LOCK:
         room = load()
         if room:
-            was_dressed = room.get("open") and room.get("dressed")
+            was_open, was_dressed = room.get("open"), room.get("dressed")
             room["open"] = False
             # A closed room keeps nothing about its guests. The guest book is the only memory.
             room["players"], room["last"], room["building"], room["status"] = [], None, None, "idle"
             room.pop("welcome", None)
             save(room)
-            if was_dressed:    # put the Christmas tree back, without making the host wait
-                undressing = threading.Thread(target=run_turn, args=("--undress",), daemon=True)
+            if was_open:
+                # The party's page comes off the Tree, without making the host wait. A dressed party gets the
+                # Christmas tree back. A plain one ends its round: nobody else adds to a party's page.
+                undressing = threading.Thread(target=run_turn, daemon=True,
+                                              args=("--undress",) if was_dressed else ("--reset", "the party is over"))
                 undressing.start()
 
 
@@ -212,8 +249,8 @@ def locate(player_id, city):
             if hello and hello.get("name") == me["name"]:
                 hello["city"] = me["city"]      # the big screen's greeting shows the same
             save(room)
-            if place:
-                guests.set_city(me.get("book", me["name"]), place["name"])     # the book keeps a town, never raw typing
+            if place and place["lat"] is not None:
+                guests.set_city(me.get("book", me["name"]), place["name"])     # the book keeps a town it found, never raw typing
 
 
 def join(code, name, city=None, who=None, caller=""):
@@ -305,8 +342,8 @@ def describe(room, me=None):
 def view(token):
     """A player's phone asks what is going on. This also counts as a sign of life."""
     with LOCK:
-        room = load()
-        if not is_open(room):
+        room = current()
+        if not room:
             return None
         me = next((p for p in room["players"] if p["id"] == token), None)
         if not me:
@@ -318,8 +355,8 @@ def view(token):
 
 def host_view():
     with LOCK:
-        room = load()
-        if not is_open(room):
+        room = current()
+        if not room:
             return {"open": False, "ai_resting": ai_resting()}
         out = describe(room)
         out["code"] = room["code"]
@@ -352,7 +389,9 @@ def wish(token, text):
         room["status"] = "working"
         room["building"] = {"player": me["name"], "wish": text, "t": time.time()}
         save(room)
-    threading.Thread(target=play, args=(me["id"], me["name"], text, me.get("city", "")), daemon=True).start()
+    # Only a town that was found on the map goes on with the wish, never raw typing.
+    city = me.get("city", "") if me.get("place") else ""
+    threading.Thread(target=play, args=(me["id"], me["name"], text, city, room["opened"]), daemon=True).start()
 
 
 def hint(token, text):
@@ -379,7 +418,50 @@ def hint(token, text):
     return memory.odds(text) or {"seen": 0, "burst": 0, "like": []}
 
 
-def play(player_id, name, text, city=""):
+def result_of(name, text, started):
+    """What the Keeper wrote down for this wish since `started`: a hit, a burst, or nothing (None)."""
+    events = json.load(open(STATE, encoding="utf-8"))["events"]
+    mine = [e for e in events if e.get("player") == name and e.get("wish") == text and e["t"] >= started]
+    if not mine:
+        return None
+    e = mine[-1]
+    return {"kind": "hit" if e["ok"] else "burst", "player": name, "wish": text, "t": time.time(),
+            "name": e["name"], "hit": e["hit"], "round": e["round"], "reason": e.get("reason", ""),
+            "shot": e.get("shot", ""), "restore_s": e.get("restore_s"), "restored": e.get("restored"),
+            "survived": e.get("survived"), "memory": e.get("memory"), "city": e.get("city", ""),
+            "house": bool(e.get("fallback")), "keep": e.get("keep", "")}
+
+
+def write_down(opened, name, last, player_id=None):
+    """The end of a wish: the guest book, the win, whose turn is next, and what the screens say."""
+    with LOCK:
+        room = load()
+        if not room or not room.get("open") or room.get("opened") != opened:
+            return          # that party is over: nothing of it is written into a room that opened after it
+        players = room["players"]
+        index = next((i for i, p in enumerate(players)
+                      if (p["id"] == player_id if player_id else p["name"] == name)), None)
+        if index is not None and last["kind"] != "miss":
+            try:
+                me = players[index]
+                # Only a town that was found on the map goes on with the gift, never raw typing.
+                guests.brought(me.get("book", name), me.get("who", ""), me.get("city", "") if me.get("place") else "",
+                               room.get("sign", "Merry Christmas"), last["wish"], last.get("name", ""),
+                               last["kind"] == "hit", room.get("day"))
+            except Exception as e:
+                print("guest book: could not write (%s)" % repr(e)[:200], flush=True)
+        if index is not None:
+            if last["kind"] == "burst":
+                players[index]["wins"] += 1     # the one who breaks it wins
+            if last["kind"] != "miss":
+                room["turn"] = (index + 1) % len(players)   # a miss means the same player goes again
+        room["status"] = "idle"
+        room["building"] = None
+        room["last"] = last
+        save(room)
+
+
+def play(player_id, name, text, city="", opened=None):
     """Runs one real turn for a wish, then writes down what happened."""
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     last = {"kind": "miss", "player": name, "wish": text, "t": time.time(),
@@ -392,38 +474,8 @@ def play(player_id, name, text, city=""):
             print("party turn ran out of time", flush=True)     # its burst may still be written down: look
         if "STUCK" in said:
             last["why"] = "The page is still being put back. Try again in a minute."
-        events = json.load(open(STATE, encoding="utf-8"))["events"]
-        mine = [e for e in events if e.get("player") == name and e.get("wish") == text and e["t"] >= started]
-        if mine:
-            e = mine[-1]
-            last = {"kind": "hit" if e["ok"] else "burst", "player": name, "wish": text, "t": time.time(),
-                    "name": e["name"], "hit": e["hit"], "round": e["round"], "reason": e.get("reason", ""),
-                    "shot": e.get("shot", ""), "restore_s": e.get("restore_s"), "restored": e.get("restored"),
-                    "survived": e.get("survived"),
-                    "memory": e.get("memory"), "city": city, "house": bool(e.get("fallback")), "keep": e.get("keep", "")}
+        last = result_of(name, text, started) or last
     except Exception as e:
         last["why"] = "Something went wrong on the Keeper. Try again."
         print("party turn failed:", repr(e)[:200], flush=True)
-    with LOCK:
-        room = load()
-        if room and not room.get("open"):
-            return                      # the room was closed while this wish was built: nothing is written back
-        if room:
-            players = room["players"]
-            index = next((i for i, p in enumerate(players) if p["id"] == player_id), None)
-            if index is not None and last["kind"] != "miss":
-                try:
-                    me = players[index]
-                    guests.brought(me.get("book", name), me.get("who", ""), city, room.get("sign", "Merry Christmas"),
-                                   text, last.get("name", ""), last["kind"] == "hit", room.get("day"))
-                except Exception as e:
-                    print("guest book: could not write (%s)" % repr(e)[:200], flush=True)
-            if index is not None:
-                if last["kind"] == "burst":
-                    players[index]["wins"] += 1     # the one who breaks it wins
-                if last["kind"] != "miss":
-                    room["turn"] = (index + 1) % len(players)   # a miss means the same player goes again
-            room["status"] = "idle"
-            room["building"] = None
-            room["last"] = last
-            save(room)
+    write_down(opened, name, last, player_id)

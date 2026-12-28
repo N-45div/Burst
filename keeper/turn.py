@@ -14,6 +14,7 @@ import datetime
 import html
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -169,8 +170,8 @@ def keep_page(state, page_html=None):
     Only the page itself is kept, as one file. It is later shown inside the same sandbox as the live page.
     Returns the name it is kept under, or "" when there is nothing to keep.
     """
-    if not state.get("hits"):
-        return ""
+    if not state.get("hits") or any(e.get("guest") for e in state["events"] if e["round"] == state["round"]):
+        return ""              # nothing to keep, or the host wiped the guest book in this round: its page goes too
     try:
         if page_html is None:
             code, page_html = tree_exec("cat " + SITE + "/index.html")
@@ -198,29 +199,48 @@ def forget_people():
     because a decoration may show a guest's name. Runs as a turn, so no running turn can write them back.
     """
     state = load_state()
-    party_rounds = {e["round"] for e in state["events"] if e.get("player") and e["player"] != "A visitor"}
-    known_rounds = {e["round"] for e in state["events"]}
-    for e in state["events"]:
-        if e["round"] in party_rounds:
-            e.pop("keep", None)
+    events = state["events"]
+    # A party's round is any round a guest played in. The mark "guest" stays on a wiped turn, so a later
+    # wipe, and a page kept later, still know that the round was a party's.
+    party_rounds = {e["round"] for e in events if guest_turn(e)}
+    known_rounds = {e["round"] for e in events}
+    for e in events:
         if e.get("player") and e["player"] != "A visitor":
-            if e.get("shot"):
-                try:
-                    os.remove(os.path.join(SHOTS, os.path.basename(e["shot"])))
-                except OSError:
-                    pass
-                e["shot"], e["wiped"] = "", True
-            e["name"] = "a guest's wish"
+            e["name"], e["guest"] = "a guest's wish", True
             for k in ("player", "wish", "city"):
                 e.pop(k, None)
-    if os.path.isdir(KEEPS):
-        for f in os.listdir(KEEPS):
-            try:
-                number = int(f[1:].split(".")[0])
-            except ValueError:
-                number = None
-            if number in party_rounds or number not in known_rounds:     # a page nobody can place goes too
-                os.remove(os.path.join(KEEPS, f))
+        if e["round"] in party_rounds:
+            # Every photo and kept page of that round goes, whoever took the turn: a later hit by a visitor
+            # or by the AI still shows the guests' decorations.
+            e.pop("keep", None)
+            if e.get("shot"):
+                e["shot"], e["wiped"] = "", True
+    for folder, pattern in ((SHOTS, r"r(\d+)-h\d+\.jpg"), (KEEPS, r"r(\d+)\.html")):
+        for f in os.listdir(folder) if os.path.isdir(folder) else []:
+            m = re.fullmatch(pattern, f)
+            number = int(m.group(1)) if m else None
+            # A file nobody can place goes too. So does the photo of a party's own sign.
+            if number in party_rounds or (m and number not in known_rounds) or f == "dress.jpg":
+                try:
+                    os.remove(os.path.join(folder, f))
+                except OSError:
+                    pass
+    if (party_round(state) or state.get("party")) and state.get("base_checkpoint") and not party_is_on():
+        # The guests' decorations, or the party's own sign, are still on the live page. The Christmas tree
+        # comes back, and the old page is not kept.
+        party = state.pop("party", None)
+        if party:
+            state["base_checkpoint"], state["base_hash"] = party["home_checkpoint"], party["home_hash"]
+            state.pop("sign", None)
+        back, secs, tries = rewind(state)
+        state["stuck"] = not back
+        if back:
+            settled(state, secs)
+        events.append({"t": now(), "kind": "note", "round": state["round"], "hit": state["hits"], "guest": True,
+                       "name": "the guest book was wiped: a fresh page", "by": "the keeper", "ok": True,
+                       "reason": "", "metrics": {}, "shot": ""})
+        state["round"] += 1
+        state["hits"] = 0
     state.pop("last_miss", None)
     save_state(state)
     try:
@@ -229,6 +249,16 @@ def forget_people():
         pass
     print("the guests were taken out of the hit list")
     return 0
+
+
+def guest_turn(e):
+    """A turn a party guest asked for, also after the host's wipe took the name off it."""
+    return bool(e.get("guest") or (e.get("player") and e["player"] != "A visitor"))
+
+
+def party_round(state):
+    """True when a party guest played in the round that is on the Tree now."""
+    return any(e["round"] == state["round"] and guest_turn(e) for e in state["events"])
 
 
 def party_is_on():
@@ -378,6 +408,9 @@ def turn(wish=None, player=None, city=None, visitor=False):
     if alone and state.get("party"):
         undress(state)          # a party ended without saying goodbye: put the Christmas tree back first
         state = load_state()
+    if alone and state.get("hits") and party_round(state):
+        reset_round("the party is over")      # nobody else adds to a party's page: its round ends with the party
+        state = load_state()
 
     # A round starts from a checkpoint of the clean tree.
     if not state.get("base_checkpoint") or not state.get("base_hash"):
@@ -473,6 +506,7 @@ def turn(wish=None, player=None, city=None, visitor=False):
         event["restore_tries"] = tries
         state["stuck"] = not back
         state["last_restore_s"] = event["restore_s"]
+        save_state(state)          # the screens wait for this to show the clean page: say it before the memory is asked
         print("BURST in round %d after %d hits: %s (%s). %s in %.1f s."
               % (burst_round, survived, deco["name"], result.get("reason"),
                  "Rewound and proven clean" if back else "REWIND FAILED", event["restore_s"]))

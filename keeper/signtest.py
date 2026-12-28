@@ -44,7 +44,10 @@ def page():
 def main():
     key = room.host_key()
     room.close_room()
-    time.sleep(1)
+    for _ in range(60):                       # let a party page that was just closed be put away first
+        time.sleep(1)
+        if not turn.load_state().get("party") and not turn.locked():
+            break
     home = turn.load_state()
     home_base, home_hash = home["base_checkpoint"], home["base_hash"]
     check("before the party the tree is the Christmas one", not home.get("party") and "Merry Christmas" in page())

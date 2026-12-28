@@ -8,6 +8,7 @@ One hit at a time, a short wait between hits, and a cap for each day. A party al
 """
 import json
 import math
+import subprocess
 import threading
 import time
 
@@ -31,7 +32,7 @@ def hit(idea):
     with LOCK:
         if idea not in housekit.IDEAS:
             raise Refused("Pick one of the ideas on the page.")
-        if room.is_open(room.load()):
+        if room.current():
             raise Refused("A party is on right now. The page belongs to the party.")
         if now["status"] != "idle":
             raise Refused("Wait: the last hit is still being checked.")
@@ -54,7 +55,10 @@ def play(idea):
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     last = {"kind": "miss", "idea": idea, "t": time.time(), "why": "The piñata was busy. Try again in a moment."}
     try:
-        room.run_turn("--visitor", idea)
+        try:
+            room.run_turn("--visitor", idea)
+        except subprocess.TimeoutExpired:
+            print("visitor turn ran out of time", flush=True)     # its burst may still be written down: look
         events = json.load(open(room.STATE, encoding="utf-8"))["events"]
         mine = [e for e in events if e.get("player") == PLAYER and e.get("wish") == idea and e["t"] >= started]
         if mine:
@@ -76,10 +80,13 @@ def view():
         out = {"status": now["status"], "building": now["building"], "last": now["last"],
                "wait": max(0, math.ceil(now["ready_at"] - time.time())),
                "left_today": max(0, DAILY - now["today"]) if now["day"] == time.strftime("%Y-%m-%d", time.gmtime()) else DAILY}
-    out["party"] = bool(room.is_open(room.load()))
+    out["party"] = bool(room.current())
     try:
         s = json.load(open(room.STATE, encoding="utf-8"))
-        out.update(round=s["round"], hits=s["hits"], record=s["record"], bursts=s["bursts"], last_restore_s=s.get("last_restore_s"))
+        # "stuck" is true while the Tree is being rewound, and after a rewind that did not work.
+        out.update(round=s["round"], hits=s["hits"], record=s["record"], bursts=s["bursts"],
+                   last_restore_s=s.get("last_restore_s"), stuck=bool(s.get("stuck")),
+                   rewinding=any(e.get("rewinding") for e in s["events"][-5:]))
     except Exception:
-        out.update(round=1, hits=0, record=0, bursts=0, last_restore_s=None)
+        out.update(round=1, hits=0, record=0, bursts=0, last_restore_s=None, stuck=False, rewinding=False)
     return out

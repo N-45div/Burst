@@ -119,7 +119,7 @@ function takeKey() {
 }
 takeKey();
 addEventListener('hashchange', () => { if (location.hash.length > 1) { takeKey(); $('denied').hidden = true; tick(); } });
-let lastSeen = 0, seenOnce = false, invite = '';
+let lastSeen = 0, seenOnce = false, invite = '', backTimer = 0, wasStuck = false;
 soundButton($('mute'));
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(invite); $('copy').textContent = 'Copied. Send it to your friends'; }
@@ -260,18 +260,23 @@ function drawLast(l) {
 
 async function tick() {
   let r;
+  const sent = key;
   try { r = await call('/api/host/room'); } catch (e) { return; }
+  if (sent !== key) return;           // an answer to a question asked with an older link is dropped
   if (r.status === 403) { $('denied').hidden = false; $('closed').hidden = true; $('opened').hidden = true; $('status').textContent = 'Host link needed'; return; }
+  if (!r.ok) return;                  // one bad answer from the network changes nothing on the screen
+  $('denied').hidden = true;          // a good answer: the card about the host link goes away
   const v = r.data;
   $('bookBox').hidden = false;
   drawHello(v.open ? v.welcome : null);
   $('closed').hidden = !!v.open; $('opened').hidden = !v.open; $('playersBox').hidden = !v.open; $('roomButtons').hidden = !v.open;
-  if (!v.open && seenOnce) { invite = ''; setTimeout(() => { $('tree').src = '/tree/?t=' + Date.now(); }, 20000); }   // the Christmas page comes back in the background
+  // The party's page comes off the Tree in the background. Look again in 20 s, unless a new room has opened by then.
+  if (!v.open && seenOnce) { invite = ''; clearTimeout(backTimer); backTimer = setTimeout(() => { if (!invite) $('tree').src = '/tree/?t=' + Date.now(); }, 20000); }
   if (!v.open) { $('status').textContent = v.ai_resting ? 'The house is playing alone (the AI is resting)' : 'The AI is playing alone'; $('sub').innerHTML = '<h1>The party screen</h1>'; $('roomInfo').textContent = ''; drawLast(null); $('mapBox').hidden = true; seenOnce = false; lastSeen = 0; return; }
   $('where').textContent = location.host + '/play'; $('code').textContent = v.code;
   // The invite link carries the room code after the #, so a friend only has to type a name.
   const link = location.origin + '/play#' + v.code;
-  if (link !== invite) { invite = link; $('qr').innerHTML = qrSvg(link); $('qr').dataset.link = link; $('tree').src = '/tree/?t=' + Date.now(); }   // a new room: show its own page
+  if (link !== invite) { invite = link; clearTimeout(backTimer); $('qr').innerHTML = qrSvg(link); $('qr').dataset.link = link; $('tree').src = '/tree/?t=' + Date.now(); }   // a new room: show its own page
   let status;
   if (v.status === 'working' && v.building) status = (v.ai_resting ? 'The house' : 'The AI') + ' is building ' + v.building.player + '’s wish: “' + v.building.wish + '”';
   else if (v.turn_name) status = v.turn_name + ', it is your turn!';
@@ -282,12 +287,13 @@ async function tick() {
   $('roomInfo').textContent = v.wishes_left + ' wishes left · closes in ' + v.minutes_left + ' min';
   drawLast(v.last);
   drawMap(v);
-  // The live view is loaded again only when a turn has finished. After a burst it shows the fresh page,
-  // unless the rewind did not work: then the old picture stays until a rewind does.
+  // The live view is loaded again only when a turn has finished and the Tree is clean (v.stuck is false).
+  // After a rewind that did not work, the old picture stays until a rewind does.
   if (v.last && v.last.t !== lastSeen) {
-    lastSeen = v.last.t; if (!(v.last.kind === 'burst' && v.last.restored === false)) $('tree').src = '/tree/?t=' + Date.now();
+    lastSeen = v.last.t; if (!v.stuck) $('tree').src = '/tree/?t=' + Date.now();
     if (seenOnce) sound(v.last.kind === 'burst' ? 'burst' : v.last.kind === 'hit' ? 'hit' : 'miss');   // not for an old result on a fresh page
-  }
+  } else if (wasStuck && !v.stuck && v.status === 'idle') $('tree').src = '/tree/?t=' + Date.now();
+  wasStuck = !!v.stuck;
   seenOnce = true;
 }
 tick(); setInterval(tick, 2000);

@@ -27,16 +27,18 @@ import memory
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILE = os.path.join(HERE, "data", "guests.json")
 SPARE = FILE + ".real"        # where the real book waits while a test runs
+OWNER = SPARE + ".pid"        # which test set it aside
 MAX_GUESTS = 300
 MAX_VISITS = 30
 MAX_BROUGHT = 20
 WHO_CHARS = 24
 LOCK = threading.RLock()
 SMALL_WORDS = set("a an the who what when where did do does is was were it he she they them her his their "
-                  "brought bring sent send made make came come to of for from in on at with and or last time us me".split())
+                  "brought bring sent send made make came come to of for from in on at with and or last time us me party".split())
 
 
 def load():
+    heal()                    # a killed test's copy is never read or written as if it were the real book
     try:
         return json.load(open(FILE, encoding="utf-8"))["guests"]
     except Exception:
@@ -106,7 +108,7 @@ def came(name, who, city, party, day=None):
 
 
 def set_city(name, city):
-    """The town a guest comes from, written only after it was found to be a real place."""
+    """The town a guest comes from. The room calls this only for a place it really found on the map."""
     with LOCK:
         book = load()
         g = book.get(key(name))
@@ -144,27 +146,43 @@ def rows():
     return sorted(out, key=lambda r: r["day"], reverse=True)
 
 
+def words_of(text):
+    return set(re.findall(r"[\w-]+", str(text or "").lower()))
+
+
 def by_words(question, top=5):
     """The plain search: moments that share words with the question."""
-    words = [w[:-2] if w.endswith("'s") else w for w in re.findall(r"[\w'-]+", (question or "").lower())]
-    words = [w for w in words if w not in SMALL_WORDS and len(w) > 1]
+    said = [w[:-2] if w.endswith("'s") else w for w in re.findall(r"[\w'-]+", (question or "").lower())]
+    words = [w for w in said if w not in SMALL_WORDS and len(w) > 1]
+    every = rows()
     if not words:                      # "who came last time?" has no other words: the newest moments answer it
-        return rows()[:top]
-    names = {key(g["name"]) for g in load().values()}
-    asked = [w for w in words if w in names]
+        return every[:top]
+    names = {r["who"].lower() for r in every}
+    party_words = set().union(*[words_of(r["party"]) for r in every]) if every else set()
+
+    def also_a_thing(w):               # Rose is a guest, and a rose is a gift; Maya is a guest, and a party's name
+        return w in party_words or any(w in words_of(r["wish"] + " " + r["built"]) for r in every if r["who"].lower() != w)
+
+    # A question about Tom is never answered with somebody else's gift. But only when "tom" can mean nothing else.
+    asked = [w for w in words if w in names and not also_a_thing(w)]
     scored, at_party = [], []
-    for r in rows():
+    for r in every:
         if asked and r["who"].lower() not in asked:
-            continue                   # a question about Tom is never answered with somebody else's gift
+            continue
         # Whole words only. The guest, what they are, the city and the gift come first.
-        hay = set(re.findall(r"[\w-]+", " ".join(str(r[k]) for k in ("who", "relation", "city", "wish", "built")).lower()))
+        hay = words_of(" ".join(str(r[k]) for k in ("who", "relation", "city", "wish", "built")))
         score = sum(3 if w == r["who"].lower() else 1 for w in words if w in hay)
         if score:
             scored.append((score, r))
-        elif any(w in set(re.findall(r"[\w-]+", r["party"].lower())) for w in words):
-            at_party.append((1, r))    # only the party's name matched: "who came at Christmas?"
-    scored = scored or at_party        # a party's name never drags other people's gifts into an answer
+        elif any(w in words_of(r["party"]) for w in words):
+            at_party.append((0, r))    # only the party's name matched: "who came at Christmas?"
     scored.sort(key=lambda s: s[0], reverse=True)
+    # "Who came at Christmas?" names only a party: everyone who was there answers it, gifts with the word first.
+    # With any other word in the question ("the christmas star"), a party's name drags nobody else in.
+    # "What did Maya bring?" at "Happy Birthday Maya" is about Maya, not about her party.
+    about_a_party = any(w in ("came", "come", "there", "visit", "visited") for w in said) or any(w not in names for w in words)
+    if not scored or (all(w in party_words for w in words) and about_a_party):
+        scored += at_party
     return [r for _, r in scored[:top]]
 
 
@@ -191,21 +209,62 @@ def forget_all():
 def kept(test):
     """Run a test and then put the real guest book back, so test guests never stay in it.
 
-    The real book waits in a file beside it. If a test is killed, the next start puts it back.
+    The real book waits in a file beside it, with a note of which test set it aside. If that test is
+    killed, the book is put back before anything reads or writes it again.
     """
+    if testing():
+        print("another test has the guest book right now. Run the tests one at a time.")
+        return 1
     heal()
     os.makedirs(os.path.dirname(FILE), exist_ok=True)
     before = open(FILE, "rb").read() if os.path.exists(FILE) else b'{"guests": {}}'
+    with open(OWNER, "w") as f:           # first say who sets the book aside, then set it aside
+        f.write(str(os.getpid()))
     with open(SPARE, "wb") as f:
         f.write(before)
     try:
         return test()
     finally:
-        os.replace(SPARE, FILE)
+        try:
+            os.replace(SPARE, FILE)
+        except FileNotFoundError:
+            print("the real guest book was put back in the middle of this test: look for test guests in it")
+        try:
+            os.remove(OWNER)
+        except OSError:
+            pass
+
+
+def testing():
+    """True while the test that set the real guest book aside is still running."""
+    try:
+        if time.time() - os.path.getmtime(SPARE) > 1800:      # no test takes that long
+            return False
+        pid = int(open(OWNER).read().strip() or 0)
+    except (OSError, ValueError):
+        return False                      # no spare, or nobody owns it
+    if pid <= 0:
+        return False
+    if pid == os.getpid() or os.name != "posix":
+        return True
+    try:
+        os.kill(pid, 0)                   # asks only whether that test is still alive
+    except ProcessLookupError:
+        return False
+    except OSError:
+        pass
+    return True
 
 
 def heal():
-    """A test that was killed left the real guest book in the spare file. Put it back."""
+    """A test that was killed left the real guest book in the spare file. Put it back.
+
+    This is looked at before every read of the book, so a wipe or a new guest never lands in a dead test's copy.
+    """
     with LOCK:
-        if os.path.exists(SPARE):
+        if os.path.exists(SPARE) and not testing():
             os.replace(SPARE, FILE)
+            try:
+                os.remove(OWNER)
+            except OSError:
+                pass

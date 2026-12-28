@@ -36,7 +36,7 @@ A guest can say who they are when they join. The next time, a first name is enou
 
 What it asks for: a first name, what the guest says they are, a city, and it keeps what they asked for. It never asks for a family name, an address, a photo or anything about health. It keeps only the first word of the name, and no city with numbers in it. It cannot check everything people type.
 
-A guest's name is shown only inside the party room. The public page says "a guest asked". Only the host can ask the book. One button wipes it, and the same button takes the guests' wishes, photos and kept pages out of the public hit list.
+A guest's name is shown only inside the party room. The public page says "a guest asked". Only the host can ask the book. One button wipes it, and the same button takes the guests' wishes, photos and kept pages out of the public hit list. When a party ends, its page comes off the live page: nobody else adds to it.
 
 When no party is on, the AI plays alone on a Christmas tree, one decoration every 15 minutes.
 
@@ -99,7 +99,8 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 - The house's party box knows English words only, and the same wish always looks the same.
 - The check looks at one screen size (1280 by 720).
 - While a wish is being checked, the open `/tree/` view already shows it for a few seconds. The big screen and the phones load the live view again only when the turn has finished.
-- Wrong room codes are counted for each caller only if the proxy in front tells the Keeper who is calling. That has not been checked on a public page yet.
+- Wrong room codes are counted for each caller only if the proxy in front tells the Keeper who is calling (the `Fly-Client-IP` header). That has not been checked on a public page yet. Without it there is one shared limit.
+- A wish that is still being built at the moment a party runs out of time is not written in the guest book.
 - The Pinecone memory has never run against Pinecone.
 
 ## Built with AI help

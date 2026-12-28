@@ -83,7 +83,7 @@ button.quiet.wide{font-family:inherit;font-size:17px;min-height:52px}
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let token = localStorage.getItem('burst_token');
-let lastSeen = 0, peeking = false, seenOnce = false, wasMyTurn = false, building = false;
+let lastSeen = 0, peeking = false, seenOnce = false, wasMyTurn = false, building = false, stuck = false;
 soundButton($('mute'));
 // An invite link or a scanned code carries the room code after the #. Then only a name is needed.
 const invited = (location.hash.slice(1).match(/^[A-Za-z]{4}$/) || [''])[0].toUpperCase();
@@ -146,10 +146,11 @@ $('peek').onclick = () => { peeking = !peeking; drawPeek(true); };
 function drawPeek(force) {
   $('peek').textContent = peeking ? 'Hide the live page' : 'See the live page';
   if (!peeking) { $('peekBox').innerHTML = ''; return; }
-  // While a wish is being built and checked, the page on the Tree is not judged yet. A frame that is
-  // already open stays as it is; a new one waits for the result.
+  // While a wish is being built and checked, the page on the Tree is not judged yet. While the Tree is
+  // being put back after a burst, its page is the one that burst. In both cases a frame that is already
+  // open stays as it is, and a new one waits.
   const has = $('peekBox').querySelector('iframe');
-  if (building) { if (!has) $('peekBox').innerHTML = '<p class="muted">The page comes back when this wish is done.</p>'; return; }
+  if (building || stuck) { if (!has) $('peekBox').innerHTML = '<p class="muted">' + (building ? 'The page comes back when this wish is done.' : 'The page is being put back. It comes back in a moment.') + '</p>'; return; }
   if (force || !has)
     { $('peekBox').innerHTML = '<div class="stage"><iframe sandbox="allow-scripts" src="/tree/?t=' + Date.now() + '" title="the live page being decorated"></iframe></div>'; fitStages(); }
 }
@@ -181,7 +182,8 @@ function drawLast(l) {
 
 function draw(v) {
   $('door').hidden = true; $('game').hidden = false;
-  building = v.status === 'working';
+  const wasStuck = stuck;
+  building = v.status === 'working'; stuck = !!v.stuck;
   let status;
   $('sub').innerHTML = esc((v.picture || '') + ' ' + (v.sign || '')) + '<span>Round ' + esc(v.round) + ' · ' + esc(v.hits) + ' hit' + (v.hits === 1 ? '' : 's') + ' so far</span>';
   if (v.status === 'working' && v.building)
@@ -198,9 +200,9 @@ function draw(v) {
   $('roomInfo').textContent = v.wishes_left + ' wishes left · room closes in ' + v.minutes_left + ' min';
   drawLast(v.last);
   if (v.last && v.last.t !== lastSeen) {
-    lastSeen = v.last.t; if (peeking && !(v.last.kind === 'burst' && v.last.restored === false)) drawPeek(true);
+    lastSeen = v.last.t; if (peeking) drawPeek(true);      // drawPeek itself waits while the Tree is not clean
     if (seenOnce) sound(v.last.kind === 'burst' ? 'burst' : v.last.kind === 'hit' ? 'hit' : 'miss');   // not for an old result on a fresh page
-  }
+  } else if (peeking && wasStuck && !stuck && !building) drawPeek(true);
   const myTurn = !!(v.your_turn && v.status === 'idle');
   if (myTurn && !wasMyTurn && seenOnce) sound('turn');      // a knock, for a friend who looked away
   wasMyTurn = myTurn; seenOnce = true;

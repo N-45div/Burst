@@ -126,8 +126,74 @@ def main():
 
     call("/api/host/close", {}, host=key)
     check("after the host closes the room, phones are sent back to the door", call("/api/room", token=ada["token"])[0] == 401)
+    the_room_by_itself()
     print("roomtest:", "ALL PASS" if not bad else "%d FAILED" % bad)
     return 1 if bad else 0
+
+
+def the_room_by_itself():
+    """Rules that need a clock or a restart. Tried on a room in a folder of its own, with no real turn."""
+    import tempfile
+    real = (room.ROOM, room.STATE, room.run_turn, turn.LOCK)
+    turns = []
+    with tempfile.TemporaryDirectory() as d:
+        room.ROOM, room.STATE, turn.LOCK = d + "/room.json", d + "/state.json", d + "/turn.lock"
+        room.run_turn = lambda *args: turns.append(args)
+        try:
+            def party(opened, **more):
+                r = {"open": True, "code": "ABCD", "sign": "Merry Christmas", "dressed": False, "opened": opened,
+                     "closes": time.time() + 3600, "day": "2026-12-28", "turn": 0, "status": "idle", "building": None,
+                     "last": None, "wishes_used": 1,
+                     "players": [{"id": "a1", "name": "Ada", "seen": time.time(), "wins": 0, "book": "Ada"},
+                                 {"id": "b1", "name": "Ben", "seen": time.time(), "wins": 0, "book": "Ben"}]}
+                r.update(more)
+                room.save(r)
+
+            # A party that ran out of time, with nobody pressing Close.
+            party(100.0, closes=time.time() - 5, last={"kind": "hit", "player": "Ada", "wish": "a bell"})
+            gone = room.current()
+            if room.undressing:
+                room.undressing.join()
+            r = room.load()
+            check("a party that ran out of time is closed like any other",
+                  gone is None and r["open"] is False and r["players"] == [] and r["last"] is None)
+            check("and its round ends, so nobody else adds to its page", turns == [("--reset", "the party is over")], str(turns))
+
+            # A wish from the last party ends after the next party has opened.
+            party(200.0)
+            room.write_down(100.0, "Ada", {"kind": "hit", "player": "Ada", "wish": "a bell", "t": time.time(), "name": "Bell", "hit": 3})
+            r = room.load()
+            check("a wish from the last party is not written into the new one", r["last"] is None and r["turn"] == 0)
+
+            # The web server restarted while Ada's wish was being built. The turn had already written its burst down.
+            began = time.time() - 30
+            party(300.0, status="working", building={"player": "Ada", "wish": "a huge disco ball", "t": began})
+            json.dump({"round": 8, "hits": 0, "record": 5, "bursts": 3, "events": [
+                {"t": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(began + 10)), "round": 7, "hit": 4, "name": "Disco Ball",
+                 "ok": False, "reason": "the sign could not be read", "player": "Ada", "wish": "a huge disco ball",
+                 "survived": 3, "restored": True, "restore_s": 3.1}]}, open(room.STATE, "w"))
+            room.recover()
+            for _ in range(50):
+                if (room.load() or {}).get("status") == "idle":
+                    break
+                time.sleep(0.2)
+            r = room.load()
+            check("after a restart the burst still goes to the one who made it",
+                  (r["last"] or {}).get("kind") == "burst" and r["players"][0]["wins"] == 1 and r["turn"] == 1 and r["building"] is None,
+                  json.dumps(r["last"])[:80])
+
+            # The same restart, but the turn wrote nothing down.
+            party(400.0, status="working", building={"player": "Ben", "wish": "a sled", "t": time.time()})
+            room.recover()
+            for _ in range(50):
+                if (room.load() or {}).get("status") == "idle":
+                    break
+                time.sleep(0.2)
+            r = room.load()
+            check("with nothing written down, it is a miss and the same player goes again",
+                  (r["last"] or {}).get("kind") == "miss" and r["turn"] == 0 and r["players"][1]["wins"] == 0)
+        finally:
+            room.ROOM, room.STATE, room.run_turn, turn.LOCK = real
 
 
 if __name__ == "__main__":
