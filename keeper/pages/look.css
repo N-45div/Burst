@@ -28,7 +28,7 @@ input::placeholder,textarea::placeholder{color:#A9A6D0}
 .err{color:#FFB3AA;margin:8px 0 0}
 .err:empty{display:none}
 /* The live page. The check judges it on a 1280 by 720 screen, so that exact picture is shown, shrunk to fit. */
-.stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border:3px solid var(--sun);border-radius:24px;background:#0F3B2E}
+.stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;border:3px solid var(--sun);border-radius:24px;background:#241B5C}
 .stage iframe{width:1280px;height:720px;border:0;transform-origin:0 0;display:block}
 .live{position:absolute;top:14px;left:14px;z-index:1;display:flex;align-items:center;gap:8px;background:var(--ground);font-size:14px;font-weight:800;letter-spacing:.08em;padding:6px 12px;border-radius:999px}
 .live i{width:10px;height:10px;border-radius:50%;background:var(--coral)}

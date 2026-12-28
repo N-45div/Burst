@@ -30,7 +30,7 @@ main{max-width:1100px;margin:0 auto;padding:20px}
 .stat{background:var(--panel);border-radius:22px;padding:16px;text-align:center}
 .stat b{display:block;font-family:'Fredoka',sans-serif;font-size:40px;color:var(--sun)} .stat span{font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 main h2{margin-top:32px;font-size:28px}
-main>iframe{width:100%;height:440px;border:3px solid var(--sun);border-radius:24px;background:#0F3B2E}
+main>iframe{width:100%;height:440px;border:3px solid var(--sun);border-radius:24px;background:#241B5C}
 .album{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
 .album .card{padding:10px} .album .card img{width:100%;display:block;border-radius:14px}
 .album .card p{margin:10px 4px 4px;font-size:15px;line-height:1.4}
@@ -148,7 +148,7 @@ def tree_page(path):
         with urllib.request.urlopen(TREE_URL.rstrip("/") + "/" + path.lstrip("/"), timeout=10) as r:
             return 200, r.read(), r.headers.get("Content-Type", "text/html")
     except Exception:
-        return 502, b"<body style='background:#0b3d2e;color:#fff;font-family:sans-serif'><p>The tree is being rewound...</p></body>", "text/html"
+        return 502, b"<body style='background:#241B5C;color:#fff;font-family:sans-serif'><p>The tree is being rewound...</p></body>", "text/html"
 
 
 class Handler(BaseHTTPRequestHandler):

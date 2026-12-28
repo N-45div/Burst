@@ -236,6 +236,43 @@ def dress(sign, emoji):
     return 0
 
 
+def new_base(path, why):
+    """Give the Tree a new clean page, such as a new look, and make it the start of every round.
+
+    The new page must pass the same check as any decoration, and its checkpoint must be proven
+    by a rewind. If either fails, the old page and the old checkpoint come back.
+    """
+    state = load_state()
+    if party_is_on() or state.get("party"):
+        print("a party is on: the clean page cannot be changed now")
+        return 1
+    if not state.get("base_checkpoint") or state.get("stuck"):
+        print("the tree is not clean, so its page cannot be changed")
+        return 1
+    old = (state["base_checkpoint"], state["base_hash"])
+    if not rewind(state)[0]:                 # start from the old clean page, so nothing from a round is kept
+        state["stuck"] = True
+        save_state(state)
+        print("the tree could not be rewound, so nothing was changed")
+        return 1
+    page = base64.b64encode(open(path, "rb").read()).decode()
+    code, out = tree_exec("echo %s | base64 -d > %s/index.html && echo written" % (page, SITE))
+    result = run_check("newbase.jpg") if code == 0 and "written" in out else {"ok": False, "reason": "the page could not be written"}
+    if not result["ok"] or not make_base(state):
+        print("the new page was not accepted (%s). The old page is coming back." % (result.get("reason") or "its checkpoint could not be proven"))
+        state["base_checkpoint"], state["base_hash"] = old
+        state["stuck"] = not rewind(state)[0]
+        save_state(state)
+        return 1
+    state["events"].append({"t": now(), "kind": "note", "round": state["round"], "hit": state["hits"],
+                            "name": why, "by": "the keeper", "ok": True, "reason": "", "metrics": {}, "shot": ""})
+    state["round"] += 1
+    state["hits"] = 0
+    save_state(state)
+    print("the tree has a new clean page: %s" % why)
+    return 0
+
+
 def turn(wish=None, player=None, city=None):
     """One turn. With a wish it is a party turn; without one the AI plays alone."""
     os.makedirs(SHOTS, exist_ok=True)
@@ -340,12 +377,14 @@ if __name__ == "__main__":
     ap.add_argument("--dress", metavar="SIGN")
     ap.add_argument("--emoji", default="\U0001F384")
     ap.add_argument("--undress", action="store_true")
+    ap.add_argument("--newbase", metavar="PAGE", help="a new clean page for the Tree, from this file")
+    ap.add_argument("--why", default="the page got a new look")
     args = ap.parse_args()
 
     os.makedirs(DATA, exist_ok=True)
     # One turn at a time. A party turn waits for a turn that is already running; the AI alone just skips.
     waited = 0
-    while locked() and (args.wish or args.reset or args.dress or args.undress) and waited < 240:
+    while locked() and (args.wish or args.reset or args.dress or args.undress or args.newbase) and waited < 240:
         time.sleep(2)
         waited += 2
     if locked():
@@ -359,6 +398,8 @@ if __name__ == "__main__":
             sys.exit(dress(args.dress, args.emoji))
         if args.undress:
             sys.exit(0 if undress(load_state()) else 1)
+        if args.newbase:
+            sys.exit(new_base(args.newbase, args.why))
         sys.exit(turn(args.wish, args.player, args.city))
     finally:
         os.remove(LOCK)
