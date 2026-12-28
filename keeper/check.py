@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The check. A plain script, no AI. Three rules decide whether the piñata bursts.
+"""The check. A plain script, no AI. Four rules decide whether the piñata bursts.
 
 1. The page loads.
 2. It is fast enough.
 3. The "Merry Christmas" sign can still be read.
+4. It is made of its own things: it asks for nothing from any other address.
 
 Usage: python3 check.py URL [screenshot.jpg]
 Prints one line of JSON.
@@ -72,6 +73,15 @@ def sign_seen(page, box):
     return round(min(1.0, (sum(shown) / len(shown)) / alone), 2)
 
 
+def place(u):
+    """Where an address points: scheme, host and port, the way a browser writes them."""
+    try:
+        port = u.port or {"http": 80, "https": 443}.get(u.scheme)
+    except ValueError:                       # a port that is not a number points nowhere
+        port = -1
+    return (u.scheme, u.hostname or "", port)
+
+
 def check(url, shot=None):
     m = {}
     failed = []
@@ -79,21 +89,34 @@ def check(url, shot=None):
         # The page under test is written by an AI. This browser runs on the Keeper, so the page may
         # talk to the Tree and to nothing else: every other address is refused, by name and by request.
         home = urlsplit(url)
+        tree = place(home)
         browser = p.chromium.launch(args=["--no-sandbox",
                                           "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE " + (home.hostname or "localhost")])
         context = browser.new_context(viewport={"width": 1280, "height": 720})
 
         def only_the_tree(route):
             u = urlsplit(route.request.url)
-            if u.scheme in ("data", "blob", "about") or (u.scheme, u.netloc) == (home.scheme, home.netloc):
+            if u.scheme in ("data", "blob", "about") or place(u) == tree:
                 route.continue_()
             else:
                 refused.append(route.request.url[:120])
                 route.abort()
 
+        def a_hop(request):
+            # A redirect sent by the Tree's own server is not shown to only_the_tree. The name rule above
+            # still refuses it. Count it here, so it bursts like any other try.
+            if request.redirected_from and place(urlsplit(request.url)) != tree:
+                refused.append(request.url[:120])
+
+        def a_socket(ws):
+            if (urlsplit(ws.url).hostname or "") != tree[1]:
+                refused.append(ws.url[:120])
+
         refused = []
         context.route("**/*", only_the_tree)
         page = context.new_page()
+        page.on("request", a_hop)
+        page.on("websocket", a_socket)
         js_errors = []
         page.on("pageerror", lambda e: js_errors.append(str(e)[:160]))
 
@@ -145,12 +168,15 @@ def check(url, shot=None):
 
         m["js_errors"] = len(js_errors)
         if refused:
+            # Rule 4: the page is made of its own things. Viewers' browsers refuse nothing, so a page that
+            # asks another address for a picture, a script or a new page is not the page this check saw.
             m["refused"] = len(refused)          # how many times the page tried to reach another address
+            failed.append("outside")
         at = urlsplit(page.url)
-        still_home = (at.scheme, at.netloc) == (home.scheme, home.netloc)
-        if not still_home:
-            m["left"] = True                     # the page went somewhere else: no photo of that is ever kept
-        if shot and still_home:
+        still_home = place(at) == tree
+        if at.scheme in ("http", "https") and not still_home:
+            m["left"] = True                     # the page went somewhere else. A page that never loaded did not.
+        if shot and still_home:                  # no photo of anything that is not the Tree's page
             try:
                 page.screenshot(path=shot, type="jpeg", quality=70, timeout=10000)
             except Exception:
@@ -158,7 +184,7 @@ def check(url, shot=None):
         browser.close()
 
     words = {"loads": "the page did not load", "fast": "the page got too slow",
-             "sign": "the sign could not be read"}
+             "sign": "the sign could not be read", "outside": "the page reached for another address"}
     return {"ok": not failed, "failed": failed,
             "reason": ", ".join(words[f] for f in failed), "metrics": m, "limits": LIMITS}
 

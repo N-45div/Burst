@@ -47,6 +47,7 @@ NAME: a short plain name for the decoration, at most 8 words
 
 Rules for the code:
 - Self-contained. No external files, images, fonts or network requests. Use emoji, CSS, canvas or SVG.
+  Anything asked from another address is refused, and the page bursts for it.
 - Do not edit or delete anything that is already on the page.
 - At most 60 lines.
 You may also add one optional ```bash block after the html block if the decoration needs something done

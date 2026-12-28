@@ -91,7 +91,7 @@ def shot_img(x):
         return '<img loading="lazy" src="/shots/%s" alt="the page at the moment it burst">' % html.escape(x["shot"])
     if x.get("wiped"):
         return '<p><small>No picture: it was wiped together with the guest book.</small></p>'
-    return '<p><small>No picture: the page was too frozen to photograph.</small></p>'
+    return '<p><small>No picture: the page did not load, or was too frozen to photograph.</small></p>'
 
 
 def keep_link(x, words):
@@ -299,6 +299,18 @@ def caller_of(handler):
     return (handler.headers.get("Fly-Client-IP") or "").strip()[:60]
 
 
+def sandbox_rules(handler):
+    """What a viewer's browser may do with the Tree's page, which is AI-written code.
+
+    "sandbox" makes the page a stranger to this site. The rest lets it load its own files and nothing
+    from any other address: the check's browser refuses those too, so everybody sees the page the check saw.
+    A page can still send its own frame to another address. No header stops that, so the check bursts it.
+    """
+    host = handler.headers.get("Host") or ""
+    here = " http://%s https://%s" % (host, host) if re.fullmatch(r"[A-Za-z0-9.-]{1,200}(:\d{1,5})?", host) else ""
+    return "sandbox allow-scripts; default-src 'self'%s 'unsafe-inline' 'unsafe-eval' data: blob:" % here
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 20          # a connection that sends nothing is closed, so idle sockets cannot pile up
 
@@ -308,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "public, max-age=86400" if ctype.startswith("image") and not sandbox else "no-store")
         if sandbox:
-            self.send_header("Content-Security-Policy", "sandbox allow-scripts")
+            self.send_header("Content-Security-Policy", sandbox_rules(self))
         self.end_headers()
         self.wfile.write(body)
 

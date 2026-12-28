@@ -13,7 +13,7 @@ Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (
 1. The host opens a room and types what the party celebrates: "Happy Birthday Maya", "Happy New Year". Those words go on the page.
 2. Friends join on their phones: scan the QR code, open the invite link, or type the 4-letter code. They can add their city, and it lights up on a map.
 3. On your turn you tell the AI one thing to add: balloons, a marching band, falling snow.
-4. The AI writes real code into the live page. A real browser then checks the page: does it load, is it fast, can the sign still be read?
+4. The AI writes real code into the live page. A real browser then checks the page: does it load, is it fast, can the sign still be read, is it made only of its own things?
 5. If the check fails, the page **bursts**. The whole computer is restored from a checkpoint in about 3 seconds, and proven clean.
 
 **If the AI cannot be reached** (no allowance left, no answer), the party does not stop. The house builds the wish from its own party box: hand-written pictures and moves, chosen by the words of the wish. The screen says "the house built this". The same check still decides a burst.
@@ -46,7 +46,7 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 
 - **Whole-computer rewind.** The AI may write files and run commands, not only HTML. A checkpoint puts the whole machine back. A fingerprint of the page's files proves each rewind. The self-test also leaves a file outside the page's folder, and checks that the rewind takes it away.
 - **Two Sprites, no keys.** The *Tree* serves the page that gets wrecked. It has no keys, no connectors and no internet. The *Keeper* runs the agent and controls the Tree through Sprite grants. No Fly token is on either Sprite.
-- **Where AI-written code runs.** On the Tree, in a sandboxed frame in each viewer's browser, and in the check's browser on the Keeper. That browser may load the Tree's own address and nothing else. The self-test has a page that tries to leave, and proves it cannot.
+- **Where AI-written code runs.** On the Tree, in a sandboxed frame in each viewer's browser, and in the check's browser on the Keeper. That browser may load the Tree's own address and nothing else. A page that asks any other address for a picture, a script or a new page **bursts**, because a viewer's browser would not refuse it. The self-test has a page that tries to leave, and proves it cannot and that it bursts.
 - **Connectors.** The model is reached through the Ollama connector, so the key never sits on a Sprite. A Pinecone memory is written but not switched on yet.
 - **Sleep and schedule.** Both Sprites sleep when idle. A Sprite automation wakes the Keeper for each turn.
 
@@ -98,6 +98,7 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 - A burst clears the whole round. Going back only one step is not built yet. The last page that survived is kept as a page to look at.
 - The house's party box knows English words only, and the same wish always looks the same.
 - The check looks at one screen size (1280 by 720).
+- The check looks at a page for about 4 seconds. A page that waits longer and then sends its own frame to another address is not caught. It can load nothing from there into the party's page: every viewer's browser is told to load the page's own files only. That limit was tried in Chromium, not in Safari or Firefox.
 - While a wish is being checked, the open `/tree/` view already shows it for a few seconds. The big screen and the phones load the live view again only when the turn has finished.
 - Wrong room codes are counted for each caller only if the proxy in front tells the Keeper who is calling (the `Fly-Client-IP` header). That has not been checked on a public page yet. Without it there is one shared limit.
 - A wish that is still being built at the moment a party runs out of time is not written in the guest book.

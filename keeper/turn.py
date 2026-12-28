@@ -343,6 +343,10 @@ def dress(sign, emoji):
     # The new sign must pass the same check as any turn. A sign the check cannot read would burst every hit.
     os.makedirs(SHOTS, exist_ok=True)
     seen = run_check("dress.jpg", sign) if dressed else {"ok": False, "reason": "the page could not be changed"}
+    try:
+        os.remove(os.path.join(SHOTS, "dress.jpg"))      # nobody is shown this photo, so it is not kept
+    except OSError:
+        pass
     if not seen["ok"] or not make_base(state):
         print("could not dress the tree (%s): %s" % (seen.get("reason") or "its checkpoint could not be proven", out[-200:]))
         state["base_checkpoint"], state["base_hash"] = home
