@@ -337,7 +337,7 @@ def play(player_id, name, text, city=""):
             last = {"kind": "hit" if e["ok"] else "burst", "player": name, "wish": text, "t": time.time(),
                     "name": e["name"], "hit": e["hit"], "round": e["round"], "reason": e.get("reason", ""),
                     "shot": e.get("shot", ""), "restore_s": e.get("restore_s"), "survived": e.get("survived"),
-                    "memory": e.get("memory"), "city": city, "house": bool(e.get("fallback"))}
+                    "memory": e.get("memory"), "city": city, "house": bool(e.get("fallback")), "keep": e.get("keep", "")}
     except Exception as e:
         last["why"] = "Something went wrong on the Keeper. Try again."
         print("party turn failed:", repr(e)[:200], flush=True)

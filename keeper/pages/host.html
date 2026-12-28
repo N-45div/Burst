@@ -233,7 +233,7 @@ function drawLast(l) {
     box.innerHTML = '<div class="big">BURST! ' + esc(l.player) + ' wins the round!</div><p>' + esc(l.player) + ' asked for “' + esc(l.wish) +
       '”. ' + maker + ' built “' + esc(l.name) + '” and ' + esc(l.reason) + '. It had survived ' + esc(l.survived) + ' hits.</p>' +
       (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page when it burst" onerror="this.remove()">' : '') +
-      '<p><small>The whole computer went back in time in ' + esc(l.restore_s) + ' s.</small></p>' + houseLine + memoryLine(l.memory);
+      '<p><small>The whole computer went back in time in ' + esc(l.restore_s) + ' s.</small></p>' + (/^r\d{3,6}$/.test(l.keep || '') ? '<p><a href="/keep/' + l.keep + '" target="_blank" rel="noopener" style="color:inherit;font-weight:800">Keep the page you built together</a></p>' : '') + houseLine + memoryLine(l.memory);
   else if (l.kind === 'hit')
     line.innerHTML = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. ' + maker + ' built “' + esc(l.name) + '”.' + houseLine + memoryLine(l.memory);
   else line.innerHTML = '<b>No hit.</b> ' + esc(l.why);

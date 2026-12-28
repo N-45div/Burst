@@ -1,0 +1,85 @@
+"""A visitor with no room code may hit the piñata too. Runs inside the Keeper's web server.
+
+A visitor's hit is always built by the house's party box, never by the AI. So a stranger on the
+public page can never spend the AI's allowance. They pick one of the house's own ideas: no words
+typed by a stranger ever reach the page.
+
+One hit at a time, a short wait between hits, and a cap for each day. A party always comes first.
+"""
+import json
+import math
+import threading
+import time
+
+import housekit
+import room
+
+PLAYER = "A visitor"
+GAP = 3            # seconds to wait after one hit before the next
+DAILY = 500        # visitor hits in one day (UTC), so an open page cannot keep the Sprites busy for ever
+
+LOCK = threading.Lock()
+now = {"status": "idle", "building": None, "last": None, "ready_at": 0.0, "day": "", "today": 0}
+
+
+class Refused(Exception):
+    """Something a visitor asked for is not allowed. The message is shown to them."""
+
+
+def hit(idea):
+    """A visitor picked one of the house's ideas. The house starts building it."""
+    with LOCK:
+        if idea not in housekit.IDEAS:
+            raise Refused("Pick one of the ideas on the page.")
+        if room.is_open(room.load()):
+            raise Refused("A party is on right now. The page belongs to the party.")
+        if now["status"] != "idle":
+            raise Refused("Wait: the last hit is still being checked.")
+        t = time.time()
+        if t < now["ready_at"]:
+            raise Refused("Wait a few seconds, then hit it again.")
+        day = time.strftime("%Y-%m-%d", time.gmtime(t))
+        if day != now["day"]:
+            now["day"], now["today"] = day, 0
+        if now["today"] >= DAILY:
+            raise Refused("The piñata has had enough visitors for today. It plays on by itself.")
+        now["today"] += 1
+        now["status"] = "working"
+        now["building"] = {"idea": idea, "t": t}
+    threading.Thread(target=play, args=(idea,), daemon=True).start()
+
+
+def play(idea):
+    """Runs one real turn for a visitor, then writes down what happened."""
+    started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    last = {"kind": "miss", "idea": idea, "t": time.time(), "why": "The piñata was busy. Try again in a moment."}
+    try:
+        room.run_turn("--visitor", idea)
+        events = json.load(open(room.STATE, encoding="utf-8"))["events"]
+        mine = [e for e in events if e.get("player") == PLAYER and e.get("wish") == idea and e["t"] >= started]
+        if mine:
+            e = mine[-1]
+            last = {"kind": "hit" if e["ok"] else "burst", "idea": idea, "t": time.time(), "name": e["name"],
+                    "hit": e["hit"], "round": e["round"], "reason": e.get("reason", ""), "shot": e.get("shot", ""),
+                    "restore_s": e.get("restore_s"), "restored": e.get("restored"), "survived": e.get("survived"),
+                    "keep": e.get("keep", "")}
+    except Exception as e:
+        print("visitor turn failed:", repr(e)[:200], flush=True)
+    finally:
+        with LOCK:
+            now.update(status="idle", building=None, last=last, ready_at=time.time() + GAP)
+
+
+def view():
+    """What the show page needs to draw the visitor's corner and the score."""
+    with LOCK:
+        out = {"status": now["status"], "building": now["building"], "last": now["last"],
+               "wait": max(0, math.ceil(now["ready_at"] - time.time())),
+               "left_today": max(0, DAILY - now["today"]) if now["day"] == time.strftime("%Y-%m-%d", time.gmtime()) else DAILY}
+    out["party"] = bool(room.is_open(room.load()))
+    try:
+        s = json.load(open(room.STATE, encoding="utf-8"))
+        out.update(round=s["round"], hits=s["hits"], record=s["record"], bursts=s["bursts"], last_restore_s=s.get("last_restore_s"))
+    except Exception:
+        out.update(round=1, hits=0, record=0, bursts=0, last_restore_s=None)
+    return out

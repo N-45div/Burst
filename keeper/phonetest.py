@@ -121,6 +121,7 @@ def main():
         check("the host asks the guest book and gets Ada", "Ada" in host.inner_text("#answers"), host.inner_text("#answers")[:80].replace("\n", " "))
         ben.click("#peek")
         ben.wait_for_selector("#peekBox iframe", timeout=5000)
+        ben.locator("#peekBox").scroll_into_view_if_needed()      # a browser does not draw a frame nobody has scrolled to
         ben.wait_for_timeout(2500)
         host.wait_for_timeout(2500)
         ada.screenshot(path=OUT + "/ada.jpg", type="jpeg", quality=70)

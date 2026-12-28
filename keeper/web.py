@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The Keeper's web server. Runs ON THE KEEPER, port 8080.
 
-/        the show page. It only reads saved results. Nothing a visitor does there calls a model.
+/        the show page. A visitor may hit the piñata there, but only with the house's own decorations:
+         nothing a visitor does calls a model.
 /play    the phone page for friends in a party room (needs the room code)
 /host    the host's screen (needs the host's secret link)
 /tree/   the live piñata, passed through from the private Tree Sprite
@@ -9,16 +10,20 @@
 import html
 import json
 import os
+import re
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import guests
+import housekit
 import room
+import visitors
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
 STATE = os.path.join(DATA, "state.json")
 SHOTS = os.path.join(DATA, "shots")
+KEEPS = os.path.join(DATA, "keeps")
 PAGES = os.path.join(HERE, "pages")
 TREE_URL = os.environ.get("BURST_TREE_URL", "http://http--burst-tree.sprite.internal/")
 
@@ -26,11 +31,18 @@ CSS = """
 header{padding:24px 20px 0;max-width:1100px;margin:0 auto}
 .pitch{max-width:760px;margin:16px 0 0;font-size:20px;line-height:1.45}
 main{max-width:1100px;margin:0 auto;padding:20px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:8px 0 28px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0 20px}
+@media(max-width:600px){.stats{grid-template-columns:repeat(3,1fr);gap:8px}.stat{padding:10px 4px;border-radius:16px}.stat b{font-size:26px}.stat span{font-size:11px;letter-spacing:.04em}.pitch{font-size:17px}}
 .stat{background:var(--panel);border-radius:22px;padding:16px;text-align:center}
 .stat b{display:block;font-family:'Fredoka',sans-serif;font-size:40px;color:var(--sun)} .stat span{font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-main h2{margin-top:32px;font-size:28px}
-main>iframe{width:100%;height:440px;border:3px solid var(--sun);border-radius:24px;background:#241B5C}
+main h2{margin-top:28px;font-size:28px} main h2:first-child{margin-top:0}
+.playrow{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);gap:16px;align-items:start}
+@media(max-width:820px){.playrow{grid-template-columns:minmax(0,1fr)}}
+#corner{display:flex;flex-direction:column;gap:12px}
+#corner .big{font-size:26px}
+.ideas{display:flex;flex-wrap:wrap;gap:8px}
+.ideas button{border-radius:999px;min-height:44px;padding:0 14px;font-size:15px}
+#vLast p{margin:0 0 6px}
 .album{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
 .album .card{padding:10px} .album .card img{width:100%;display:block;border-radius:14px}
 .album .card p{margin:10px 4px 4px;font-size:15px;line-height:1.4}
@@ -77,6 +89,14 @@ def shot_img(x):
     return '<p><small>No picture: the page was too frozen to photograph.</small></p>'
 
 
+def keep_link(x, words):
+    """A link to the last page of that round that survived, if it was kept."""
+    name = x.get("keep") or ""
+    if re.fullmatch(r"r\d{3,6}", name) and os.path.isfile(os.path.join(KEEPS, name + ".html")):
+        return '<a href="/keep/%s" target="_blank" rel="noopener">%s</a>' % (name, words)
+    return ""
+
+
 def page():
     s = load_state()
     e = html.escape
@@ -87,10 +107,11 @@ def page():
     cards = "".join(
         '<div class="card">%s'
         '<p><b>Round %d burst after %d hits.</b><br>The last hit was %s.<br>'
-        '<small>Why: %s%s. %s</small></p></div>'
+        '<small>Why: %s%s. %s</small></p>%s</div>'
         % (shot_img(x), x["round"], x.get("survived", x["hit"] - 1),
            e(x["name"]) + (" (%s asked for \u201c%s\u201d and won the round)" % (e(x["player"]), e(x.get("wish", ""))) if x.get("player") else ""),
-           e(x["reason"]), seen_note(x), rewind_note(x) + memory_note(x))
+           e(x["reason"]), seen_note(x), rewind_note(x) + memory_note(x),
+           "<p>" + keep_link(x, "See the last page that survived") + "</p>" if keep_link(x, "x") else "")
         for x in bursts[:24]) or "<p>No bursts yet. Give it time.</p>"
 
     def who(x):
@@ -106,7 +127,8 @@ def page():
     rows = "".join(
         "<tr><td>%s</td><td>%d</td><td>%s</td><td>%s</td><td>%s</td><td class='%s'>%s</td></tr>"
         % (e(x["t"].replace("T", " ").replace("Z", "")), x["round"], "" if x.get("kind") == "note" else x["hit"],
-           e(x["name"]), e(who(x)), result(x)[0], e(result(x)[1]))
+           e(x["name"]), e(who(x)), result(x)[0],
+           (keep_link(x, "the page as it was") if x.get("kind") == "note" else "") or e(result(x)[1]))
         for x in events[::-1][:40])
 
     house = bool(events) and bool(events[-1].get("fallback") or events[-1].get("by") == "the house")
@@ -117,25 +139,103 @@ def page():
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link href="/look.css" rel="stylesheet"><style>%s</style></head><body>
 <header><a class="brand" href="/">Burst</a>
-<p class="pitch">Every turn, an AI must add <b>one more decoration</b> to a live web page. Nothing is ever removed.
-When the page finally breaks, the piñata bursts and <b>the whole computer goes back in time</b>.</p></header>
+<p class="pitch">Every turn adds <b>one more decoration</b> to a live web page. Nothing is ever removed.
+When the page finally breaks, it bursts and <b>the whole computer goes back in time</b>.</p></header>
 <main>
-<div class="stats">
-<div class="stat"><b>%d</b><span>round</span></div>
-<div class="stat"><b>%d</b><span>hits this round</span></div>
-<div class="stat"><b>%d</b><span>record</span></div>
-<div class="stat"><b>%d</b><span>bursts</span></div>
-<div class="stat"><b>%s</b><span>last rewind</span></div>
-</div>
 <h2>The page, live</h2>
-<iframe src="/tree/" sandbox="allow-scripts" title="the live page being decorated" loading="lazy"></iframe>
+<div class="playrow">
+<div class="stage"><span class="live"><i></i>LIVE</span><iframe id="live" src="/tree/" sandbox="allow-scripts" title="the live page being decorated"></iframe></div>
+<section class="card" id="corner" aria-live="polite">
+<div class="label">No room code? Have a go</div>
+<div class="big" id="vStatus">Pick one thing to add</div>
+<div class="ideas" id="vIdeas"></div>
+<p class="err" id="vErr"></p>
+<div id="vLast"></div>
+<small>A visitor's hit is built by the house from its own party box, never by the AI, so it costs nothing. The same real check decides if the page bursts.</small>
+</section>
+</div>
+<div class="stats">
+<div class="stat"><b id="sRound">%d</b><span>round</span></div>
+<div class="stat"><b id="sHits">%d</b><span>hits this round</span></div>
+<div class="stat"><b id="sRecord">%d</b><span>record</span></div>
+<div class="stat"><b id="sBursts">%d</b><span>bursts</span></div>
+<div class="stat"><b id="sRewind">%s</b><span>last rewind</span></div>
+</div>
 <p>Playing with friends? <a href="/play">Join a room</a> with the code from your host.</p>
-<h2>The album of bursts</h2><div class="album">%s</div>
+<h2>The album of bursts</h2><div class="album" id="album">%s</div>
 <h2>Every hit</h2>
-<div class="scroll"><table><tr><th>When (UTC)</th><th>Round</th><th>Hit</th><th>Decoration</th><th>By</th><th>Result</th></tr>%s</table></div>
+<div class="scroll"><table id="rows"><tr><th>When (UTC)</th><th>Round</th><th>Hit</th><th>Decoration</th><th>By</th><th>Result</th></tr>%s</table></div>
 </main>
 <footer>%s Two Fly.io Sprites. One gets wrecked, one keeps the score. Nothing on this page calls a model.</footer>
-</body></html>""" % (CSS, s["round"], s["hits"], s["record"], s["bursts"], e(restore), cards, rows, note)
+<script>%s</script>
+</body></html>""" % (CSS, s["round"], s["hits"], s["record"], s["bursts"], e(restore), cards, rows, note,
+                     SHOW_JS.replace("__IDEAS__", json.dumps(housekit.IDEAS)))
+
+
+SHOW_JS = r"""
+const IDEAS = __IDEAS__;
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// The check judges the page on a 1280 by 720 screen. Show exactly that picture, shrunk to fit.
+function fit() { document.querySelectorAll('.stage').forEach(s => { const f = s.querySelector('iframe'); if (f) f.style.transform = 'scale(' + s.clientWidth / 1280 + ')'; }); }
+addEventListener('resize', fit); fit();
+let lastT = 0, score = '', seenOnce = false, sending = false;
+function deal() {      // six of the house's ideas; a new hand after every hit
+  const pool = IDEAS.slice(); let h = '';
+  for (let i = 0; i < 6 && pool.length; i++) h += '<button class="quiet" type="button">' + esc(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]) + '</button>';
+  $('vIdeas').innerHTML = h;
+}
+$('vIdeas').onclick = async e => {
+  const b = e.target.closest('button'); if (!b || sending) return;
+  sending = true; $('vErr').textContent = '';
+  try {
+    const r = await fetch('/api/hit', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({idea: b.textContent})});
+    if (!r.ok) $('vErr').textContent = ((await r.json().catch(() => ({}))).error) || 'That did not work.';
+  } catch (err) { $('vErr').textContent = 'The page lost its connection. Try again.'; }
+  sending = false; tick();
+};
+function drawLast(l) {
+  const box = $('vLast');
+  if (l.kind === 'burst') {
+    box.className = 'card burst';
+    box.innerHTML = '<div class="big">BURST!</div><p>“' + esc(l.name) + '” was one too many: ' + esc(l.reason) + '. The page had survived ' + esc(l.survived) + ' hits.</p>' +
+      (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page at the moment it burst" onerror="this.remove()">' : '') +
+      '<p><small>' + (l.restored === false ? 'The rewind did not work this time. The next turn tries again.'
+        : 'The whole computer went back in time in ' + esc(l.restore_s) + ' s. Its files were compared with the clean copy: they match.') + '</small></p>' +
+      (/^r\d{3,6}$/.test(l.keep || '') ? '<p><a href="/keep/' + l.keep + '" target="_blank" rel="noopener" style="color:inherit;font-weight:800">See the last page that survived</a></p>' : '');
+  } else {
+    box.className = '';
+    box.innerHTML = l.kind === 'hit' ? '<p><b class="good">Hit ' + esc(l.hit) + ' held.</b> The house built “' + esc(l.name) + '”. Go again: every hit is bolder.</p>'
+                                     : '<p><b>No hit.</b> ' + esc(l.why) + '</p>';
+  }
+}
+async function history() {     // the album and the table, fresh from this same page
+  try {
+    const doc = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html');
+    for (const id of ['album', 'rows']) if (doc.getElementById(id)) $(id).innerHTML = doc.getElementById(id).innerHTML;
+  } catch (e) { /* the next change tries again */ }
+}
+async function tick() {
+  if (document.hidden) return;          // a tab nobody looks at does not keep the Keeper awake
+  let v;
+  try { v = await (await fetch('/api/show')).json(); } catch (e) { return; }
+  $('sRound').textContent = v.round; $('sHits').textContent = v.hits; $('sRecord').textContent = v.record; $('sBursts').textContent = v.bursts;
+  $('sRewind').textContent = v.last_restore_s ? Number(v.last_restore_s).toFixed(1) + ' s' : 'none yet';
+  if (v.last && v.last.t !== lastT) {
+    lastT = v.last.t;
+    if (seenOnce || Date.now() / 1000 - v.last.t < 120) drawLast(v.last);     // not a stranger's result from hours ago
+    if (seenOnce) deal();
+  }
+  const working = v.status === 'working' && v.building;
+  $('vStatus').textContent = v.party ? 'A party is on. Watch it live.' : working ? 'The house is building “' + v.building.idea + '”...'
+    : v.wait ? 'Next hit in ' + v.wait + ' s' : 'Pick one thing to add';
+  $('vIdeas').querySelectorAll('button').forEach(b => { b.disabled = !!(v.party || working || v.wait); });
+  const now = v.round + ':' + v.hits + ':' + v.bursts;
+  if (now !== score) { if (seenOnce) { $('live').src = '/tree/?t=' + Date.now(); history(); } score = now; }
+  seenOnce = true;
+}
+deal(); tick(); setInterval(tick, 2000);
+"""
 
 
 def tree_page(path):
@@ -177,6 +277,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, open(os.path.join(PAGES, path[1:]), "rb").read(), "text/javascript; charset=utf-8")
         if path.startswith("/tree/"):
             return self.send(*tree_page(path[6:]), sandbox=True)
+        if path.startswith("/keep/"):
+            # A page that survived its round, kept for the people who built it. Shown in the same sandbox as the live page.
+            name = path[6:]
+            full = os.path.join(KEEPS, name + ".html")
+            if re.fullmatch(r"r\d{3,6}", name) and os.path.isfile(full):
+                return self.send(200, open(full, "rb").read(), "text/html; charset=utf-8", sandbox=True)
         if path == "/api/room":
             view = room.view(self.headers.get("X-Burst-Token", ""))
             return self.json(200, view) if view else self.json(401, {"error": "You are not in a room."})
@@ -184,6 +290,8 @@ class Handler(BaseHTTPRequestHandler):
             if not room.is_host(self.headers.get("X-Burst-Host", "")):
                 return self.json(403, {"error": "That is not the host link."})
             return self.json(200, room.host_view())
+        if path == "/api/show":
+            return self.json(200, visitors.view())
         if path == "/state.json":
             return self.send(200, json.dumps(load_state()).encode(), "application/json")
         if path.startswith("/shots/"):
@@ -208,6 +316,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200, room.join(body.get("code"), body.get("name"), body.get("city"), body.get("who")))
             if path == "/api/hint":
                 return self.json(200, room.hint(self.headers.get("X-Burst-Token", ""), body.get("wish")))
+            if path == "/api/hit":
+                visitors.hit(body.get("idea"))
+                return self.json(200, {"ok": True})
             if path == "/api/wish":
                 room.wish(self.headers.get("X-Burst-Token", ""), body.get("wish"))
                 return self.json(200, {"ok": True})
@@ -225,7 +336,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     {"close": room.close_room, "skip": room.skip}[path.rsplit("/", 1)[1]]()
                 return self.json(200, room.host_view())
-        except room.Refused as no:
+        except (room.Refused, visitors.Refused) as no:
             return self.json(409, {"error": str(no)})
         self.json(404, {"error": "not found"})
 

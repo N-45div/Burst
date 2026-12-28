@@ -231,12 +231,16 @@ def ribbon(words, hit):
             'text-overflow:ellipsis;pointer-events:none">%s</div>' % (14 + 40 * (hit - 1), html.escape(words)))
 
 
-def wish_decoration(wish, state, player=None):
-    """Build a friend's wish with no AI. The words are only ever used as text: they are never run as code."""
+def wish_decoration(wish, state, player=None, bolder=0):
+    """Build a friend's wish with no AI. The words are only ever used as text: they are never run as code.
+
+    `bolder` starts the decoration some steps bolder. A visitor on the public page gets that,
+    so someone who is alone for a minute still sees a real burst.
+    """
     wish = " ".join((wish or "").split())[:200]
     hit = state.get("hits", 0) + 1
     pictures, move, extra = read(wish)
-    bold = max(1, min(12, hit + extra))
+    bold = max(1, min(12, hit + extra + bolder))
     token = hashlib.md5(("%s|%s|%s" % (wish, state.get("round", 0), hit)).encode()).hexdigest()
     uid = "hk%d%s" % (hit, token[:5])
     piece = build(pictures or PLAIN, move, bold, int(token[5:12], 16), uid)

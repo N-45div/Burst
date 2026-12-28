@@ -20,6 +20,7 @@ import time
 import urllib.request
 
 import decorators
+import housekit
 import memory
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +29,7 @@ SHOTS = os.path.join(DATA, "shots")
 STATE = os.path.join(DATA, "state.json")
 LOCK = os.path.join(DATA, "turn.lock")
 ROOM = os.path.join(DATA, "room.json")
+KEEPS = os.path.join(DATA, "keeps")
 
 TREE = "burst-tree"
 TREE_URL = os.environ.get("BURST_TREE_URL", "http://http--burst-tree.sprite.internal/")
@@ -151,6 +153,34 @@ def run_check(shot_name, sign=None):
         return {"ok": False, "failed": ["loads"], "reason": "the check could not run", "metrics": {"error": str(e)[:200]}}
 
 
+def keep_page(state, page_html=None):
+    """Save the last page that survived, so the people who built it can keep it.
+
+    Only the page itself is kept, as one file. It is later shown inside the same sandbox as the live page.
+    Returns the name it is kept under, or "" when there is nothing to keep.
+    """
+    if not state.get("hits"):
+        return ""
+    try:
+        if page_html is None:
+            code, page_html = tree_exec("cat " + SITE + "/index.html")
+            if code != 0:
+                return ""
+        if not page_html or len(page_html) > 600000:
+            return ""
+        os.makedirs(KEEPS, exist_ok=True)
+        name = "r%03d" % state["round"]
+        with open(os.path.join(KEEPS, name + ".html"), "w", encoding="utf-8") as f:
+            f.write(page_html)
+        kept = sorted((os.path.join(KEEPS, f) for f in os.listdir(KEEPS)), key=os.path.getmtime)
+        for old in kept[:-60]:                 # the 60 newest pages are kept
+            os.remove(old)
+        return name
+    except Exception as e:
+        print("could not keep the page: %s" % repr(e)[:160])
+        return ""
+
+
 def party_is_on():
     try:
         room = json.load(open(ROOM, encoding="utf-8"))
@@ -165,9 +195,10 @@ def reset_round(reason):
     if not state.get("base_checkpoint") or (state["hits"] == 0 and not state.get("stuck")):
         print("the tree is already clean")
         return 0
+    kept = "" if state.get("stuck") else keep_page(state)
     back, secs, tries = rewind(state)
     state["stuck"] = not back
-    state["events"].append({"t": now(), "kind": "note", "round": state["round"], "hit": state["hits"],
+    state["events"].append({"t": now(), "kind": "note", "round": state["round"], "hit": state["hits"], "keep": kept,
                             "name": reason, "by": "the keeper", "ok": True, "reason": "", "metrics": {}, "shot": ""})
     state["round"] += 1
     state["hits"] = 0
@@ -193,12 +224,13 @@ def undress(state, why="the party is over"):
     party = state.get("party")
     if not party:
         return True
+    kept = "" if state.get("stuck") else keep_page(state)      # the party's page, as it was when the party ended
     state["base_checkpoint"], state["base_hash"] = party["home_checkpoint"], party["home_hash"]
     back, secs, tries = rewind(state)
     state["stuck"] = not back
     state.pop("party", None)
     state.pop("sign", None)
-    state["events"].append({"t": now(), "kind": "note", "round": state["round"], "hit": state["hits"],
+    state["events"].append({"t": now(), "kind": "note", "round": state["round"], "hit": state["hits"], "keep": kept,
                             "name": why + ": the Christmas tree is back", "by": "the keeper", "ok": True,
                             "reason": "", "metrics": {}, "shot": ""})
     state["round"] += 1
@@ -273,14 +305,19 @@ def new_base(path, why):
     return 0
 
 
-def turn(wish=None, player=None, city=None):
-    """One turn. With a wish it is a party turn; without one the AI plays alone."""
+def turn(wish=None, player=None, city=None, visitor=False):
+    """One turn. With a wish it is a party turn; without one the AI plays alone.
+
+    A visitor's turn is a hit from the public page: one of the house's own ideas, always built
+    by the house. It never asks the AI or the memory, so a stranger cannot spend anything.
+    """
     os.makedirs(SHOTS, exist_ok=True)
-    if wish is None and party_is_on():
-        print("a party is on: the AI does not play alone right now")
+    alone = wish is None or visitor          # nobody in a party room asked for this turn
+    if alone and party_is_on():
+        print("a party is on: the AI does not play alone right now, and visitors wait")
         return 0
     state = load_state()
-    if wish is None and state.get("party"):
+    if alone and state.get("party"):
         undress(state)          # a party ended without saying goodbye: put the Christmas tree back first
         state = load_state()
 
@@ -303,11 +340,16 @@ def turn(wish=None, player=None, city=None):
     # For a wish, close to the wish. Alone, close to what is on the tree now.
     on_tree = [e["name"] for e in state["events"]
                if e["round"] == state["round"] and e["ok"] and e.get("kind") != "note"]
-    past = memory.recall(wish or " ".join(on_tree[-3:]) or "christmas tree decoration")
+    past = [] if visitor else memory.recall(wish or " ".join(on_tree[-3:]) or "christmas tree decoration")
 
-    code, page_html = tree_exec("cat " + SITE + "/index.html")
+    page_code, page_html = tree_exec("cat " + SITE + "/index.html")
+    code = page_code
     try:
-        deco = decorators.next_decoration(state, page_html if code == 0 else "", wish, past, player)
+        if visitor:
+            deco = housekit.wish_decoration(wish, state, player, bolder=2)
+            deco["fallback"] = "a visitor's hit is always built by the house"
+        else:
+            deco = decorators.next_decoration(state, page_html if code == 0 else "", wish, past, player)
     except Exception as e:
         # Nothing could be built at all. That is a miss, not a burst.
         state["last_miss"] = {"t": now(), "why": str(e)[:200]}
@@ -334,7 +376,7 @@ def turn(wish=None, player=None, city=None):
     if city:
         event["city"] = city
     # What the memory knew before this turn, kept with the result so anyone can see if it was right.
-    seen = memory.odds(found=past) if wish else memory.odds(deco["name"])
+    seen = None if visitor else memory.odds(found=past) if wish else memory.odds(deco["name"])
     if seen:
         event["memory"] = seen
 
@@ -344,7 +386,9 @@ def turn(wish=None, player=None, city=None):
         state["record"] = max(state["record"], state["hits"])
         print("HIT %d of round %d: %s (by %s)" % (state["hits"], state["round"], deco["name"], deco.get("by", "?")))
     else:
-        # The piñata bursts. Rewind the whole tree to the start of the round.
+        # The piñata bursts. The page as it was before this hit is the last one that survived: keep it.
+        event["keep"] = keep_page(state, page_html if page_code == 0 else "")
+        # Then rewind the whole tree to the start of the round.
         back, secs, tries = rewind(state)
         event["restore_s"] = secs
         event["restored"] = back
@@ -360,7 +404,8 @@ def turn(wish=None, player=None, city=None):
         state["hits"] = 0
 
     state["events"].append(event)
-    state["remembered"] = state.get("remembered", 0) + memory.remember([event])
+    if not visitor:
+        state["remembered"] = state.get("remembered", 0) + memory.remember([event])
     save_state(state)
     return 0
 
@@ -375,6 +420,7 @@ if __name__ == "__main__":
     ap.add_argument("--wish")
     ap.add_argument("--player")
     ap.add_argument("--city")
+    ap.add_argument("--visitor", metavar="IDEA", help="a hit from the public page: one of the house's own ideas")
     ap.add_argument("--reset", metavar="REASON")
     ap.add_argument("--dress", metavar="SIGN")
     ap.add_argument("--emoji", default="\U0001F384")
@@ -386,12 +432,15 @@ if __name__ == "__main__":
     os.makedirs(DATA, exist_ok=True)
     # One turn at a time. A party turn waits for a turn that is already running; the AI alone just skips.
     waited = 0
-    while locked() and (args.wish or args.reset or args.dress or args.undress or args.newbase) and waited < 240:
+    if args.visitor and args.visitor not in housekit.IDEAS:
+        print("that is not one of the house's ideas")
+        sys.exit(2)
+    while locked() and (args.wish or args.visitor or args.reset or args.dress or args.undress or args.newbase) and waited < 240:
         time.sleep(2)
         waited += 2
     if locked():
         print("another turn is running")
-        sys.exit(0 if not args.wish else 1)
+        sys.exit(1 if args.wish or args.visitor else 0)
     open(LOCK, "w").write(str(os.getpid()))
     try:
         if args.reset:
@@ -402,6 +451,8 @@ if __name__ == "__main__":
             sys.exit(0 if undress(load_state()) else 1)
         if args.newbase:
             sys.exit(new_base(args.newbase, args.why))
+        if args.visitor:
+            sys.exit(turn(args.visitor, "A visitor", visitor=True))
         sys.exit(turn(args.wish, args.player, args.city))
     finally:
         os.remove(LOCK)
