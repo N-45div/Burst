@@ -26,7 +26,8 @@ bad = 0
 
 def call(path, body=None, token="", host=""):
     req = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Content-Type": "application/json", "X-Burst-Token": token, "X-Burst-Host": host})
+                                 headers={"Content-Type": "application/json", "X-Burst-Token": token, "X-Burst-Host": host,
+                                          "X-Burst-Test": str(os.getpid())})   # this test has the book set aside
     try:
         with urllib.request.urlopen(req, timeout=120) as r:
             return r.status, json.load(r)
@@ -92,15 +93,32 @@ def main():
         # Pinecone takes up to a minute before new moments can be found.
         on_shelf = lambda: {m["who"] for m in memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE)}
         check("Pinecone has the test guests, on the test shelf", wait_for(lambda: on_shelf() >= {"Maya", "Tom"}), sorted(on_shelf()))
-        real = {m["who"] for m in memory.moments("snowman sunglasses toy train football", 10, memory.PEOPLE)}
-        check("and not on the real guests' shelf", not real & {"Maya", "Tom"}, sorted(real))
-    check("a party guest's turn never goes on the shared decorations shelf",
-          memory.remember([{"kind": "hit", "name": "Cool Snowman", "player": "Maya", "wish": "a snowman", "round": 1, "hit": 1,
-                            "t": "2026-12-29T00:00:00Z", "ok": True}]) == 0)
+        # Only the test's own exact moments are looked for on the real shelf, so a real guest who is also
+        # called Maya is no false alarm, and no real guest's name is ever printed here.
+        ours = {("Maya", "a snowman wearing sunglasses", "Cool Snowman in Shades"),
+                ("Maya", "a toy train going round the tree", "Little Red Train"),
+                ("Tom", "a football that bounces", "Bouncing Football")}
+        real = {m["who"] for m in memory.search("snowman sunglasses toy train football", memory.PEOPLE, memory.MOMENT_FIELDS, "who", 10)
+                if (m.get("who"), m.get("wish"), m.get("built")) in ours}
+        check("and not on the real guests' shelf", not real, sorted(real))
+    # Tried with a pretend Pinecone, so nothing is sent anywhere and a broken rule cannot pass by luck.
+    sent, was = [], (memory.base, memory.call)
+    memory.base, memory.call = (lambda: "http://pretend"), (lambda *a, **k: sent.append(a) or (200, {}))
+    try:
+        guest_turn = {"kind": "hit", "name": "Cool Snowman", "player": "Maya", "wish": "a snowman", "round": 1, "hit": 1,
+                      "t": "2026-12-29T00:00:00Z", "ok": True}
+        lone_turn = dict(guest_turn, player="", name="Lone Star")
+        none_sent = memory.remember([guest_turn]) == 0 and not sent
+        lone_sent = memory.remember([lone_turn]) == 1 and len(sent) == 1
+    finally:
+        memory.base, memory.call = was
+    check("a party guest's turn never goes on the shared decorations shelf", none_sent and lone_sent, "%d sent" % len(sent))
 
     # Asking the book.
     st, a = call("/api/host/ask", {"q": "who brought the snowman?"}, host=key)
     check("the host can ask who brought the snowman", st == 200 and a["answers"] and a["answers"][0]["who"] == "Maya", "%s, found by %s" % (a["answers"][0]["who"] if a.get("answers") else None, a.get("by")))
+    if memory.base():
+        check("with Pinecone, that answer comes by meaning (it is still in the book)", a.get("by") == "meaning", a.get("by"))
     st, a = call("/api/host/ask", {"q": "what did Tom bring"}, host=key)
     check("and what Tom brought", st == 200 and a["answers"] and "football" in a["answers"][0]["wish"], a["answers"][0]["wish"] if a.get("answers") else "")
     st, a = call("/api/host/ask", {"q": "zebra spaceship"}, host=key)
@@ -112,9 +130,15 @@ def main():
     # Wiping it.
     st, out = call("/api/host/forget", {}, host=key)
     check("the host can wipe the whole book", st == 200 and out.get("forgotten") == 2 and guests.load() == {})
+    st, a = call("/api/host/ask", {"q": "who brought the snowman?"}, host=key)
+    check("at once, before Pinecone has finished its wipe, nobody is an answer", st == 200 and a["answers"] == [], json.dumps(a)[:120])
     if memory.base():
-        check("the wipe empties Pinecone's copy too", out.get("memory") == "wiped" and
-              wait_for(lambda: not memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE), 60), out.get("memory"))
+        # Pinecone wipes in the background: once it took more than a minute. The answers above were already
+        # empty at once, because only moments still in the book count.
+        began = time.time()
+        gone = wait_for(lambda: not memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE), 180)
+        check("the wipe empties Pinecone's copy too", out.get("memory") == "wiped" and gone,
+              "%s, empty after %d s" % (out.get("memory"), time.time() - began))
         st, a = call("/api/host/ask", {"q": "who brought the snowman?"}, host=key)
         check("after the wipe, nobody is an answer", st == 200 and a["answers"] == [], json.dumps(a)[:120])
     call("/api/host/close", {}, host=key)
@@ -122,9 +146,27 @@ def main():
     check("the closed room forgets its players too", not r.get("players") and not r.get("welcome") and not r.get("last"))
     wipe_the_hit_list()
     ask_by_words()
+    wipe_while_saving()
     a_killed_test()
     print("guesttest:", "ALL PASS" if not bad else "%d FAILED" % bad)
     return 1 if bad else 0
+
+
+def wipe_while_saving():
+    """The host wipes while a guest's moment is still on its way to Pinecone. Tried with a pretend Pinecone."""
+    was = memory.remember_moment, memory.owe
+    owed = []
+    memory.owe = lambda space: owed.append(space) or True
+    try:
+        for wiped_meanwhile in (True, False):
+            guests.save({"ada": {"name": "Ada", "who": "", "city": "", "visits": [], "brought": []}})
+            memory.remember_moment = lambda m, space: (guests.forget_all() if wiped_meanwhile else 0, 1)[1]
+            guests.brought("Ada", "", "", "Merry Christmas", "a star on top", "Top Star", True)
+    finally:
+        memory.remember_moment, memory.owe = was
+        guests.forget_all()
+    check("a moment that lands just after the host's wipe is wiped again (and only then)", owed == [guests.shelf()], owed)
+    check("and in a test that is the test shelf, never the real one", memory.PEOPLE not in owed)
 
 
 def ask_by_words():

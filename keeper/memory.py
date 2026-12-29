@@ -21,9 +21,15 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
+
+try:
+    import fcntl                     # on the Keeper: the list of owed wipes is locked across processes too
+except ImportError:
+    fcntl = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "data", "state.json")
@@ -37,6 +43,10 @@ PEOPLE = "people"                   # the namespace for who came and what they b
 TEST_PEOPLE = "people-test"         # the same for test guests, wiped when a test ends
 MOMENT_FIELDS = ["text", "who", "relation", "city", "party", "day", "wish", "built", "held"]
 WIPES = os.path.join(HERE, "data", "memory-wipes.json")   # wipes Pinecone has not done yet
+RETRY_SECS = 60                     # after a slow failed wipe, the next try waits this long
+SLOW_SECS = 3                       # a failed wipe that took this long counts as slow
+WIPE_LOCK = threading.Lock()
+quiet_until = {}                    # shelf -> no new wipe before this time, in this process (after a slow failure)
 
 _base = []
 
@@ -164,50 +174,77 @@ def recall(text, top_k=CLOSEST):
 
 
 def waiting():
-    """The shelves a wipe is still owed on."""
+    """The shelves a wipe is still owed on. A list that cannot be read owes every guest shelf: it fails closed."""
     try:
         return set(json.load(open(WIPES, encoding="utf-8")))
-    except Exception:
+    except FileNotFoundError:
         return set()
+    except Exception:
+        return {PEOPLE, TEST_PEOPLE}
 
 
-def owed(spaces):
-    try:
-        os.makedirs(os.path.dirname(WIPES), exist_ok=True)
-        tmp = "%s.%d.tmp" % (WIPES, os.getpid())
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(sorted(spaces), f)
-        os.replace(tmp, WIPES)
-    except OSError as e:
-        print("memory: could not write down a wipe (%s)" % repr(e)[:120], flush=True)
+def owing(change):
+    """Change the list of owed wipes in one step, locked against other threads and processes.
+    Returns False when it could not be written."""
+    with WIPE_LOCK:
+        try:
+            os.makedirs(os.path.dirname(WIPES), exist_ok=True)
+            with open(WIPES + ".lock", "a") as lock:
+                if fcntl:
+                    fcntl.flock(lock, fcntl.LOCK_EX)          # let go when the file closes
+                now = change(waiting())
+                tmp = "%s.%d.%d.tmp" % (WIPES, os.getpid(), threading.get_ident())
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(sorted(now), f)
+                os.replace(tmp, WIPES)
+            return True
+        except OSError as e:
+            print("memory: could not write down a wipe (%s)" % repr(e)[:120], flush=True)
+            return False
 
 
-def wipe(space):
+def owe(space):
+    """Write down that this shelf must be wiped. Until a wipe succeeds it is not read or written."""
+    return owing(lambda s: s | {space})
+
+
+def wipe(space, timeout=30):
     """Delete every document on one shelf. Never raises.
 
-    True when Pinecone did it (or the shelf was never there), False when Pinecone said no, None when
-    Pinecone is not connected right now. Unless it is True, the wipe is written down, and that shelf
-    is neither read nor written until a later try succeeds.
+    The wipe is written down as owed before Pinecone is asked, so a crash in between loses nothing.
+    True when Pinecone took it (or the shelf was never there): the mark is then taken off. False when
+    Pinecone said no, None when Pinecone is not connected right now: the mark stays.
+    Pinecone finishes a wipe in the background, so a search just after it may still find old moments.
+    guests.ask only believes moments that are still in the guest book.
     """
+    marked = owe(space)
     if not base():
-        owed(waiting() | {space})
         return None
+    began = time.time()
     try:
-        code, out = call("POST", docs("delete", space), {"delete_all": True}, timeout=30)
+        code, out = call("POST", docs("delete", space), {"delete_all": True}, timeout=timeout)
     except Exception as e:
         code, out = 0, {"error": repr(e)[:200]}
     if code in (200, 202, 204, 404):           # 404: the shelf, or the whole index, was never made
-        if space in waiting():
-            owed(waiting() - {space})
+        quiet_until.pop(space, None)
+        if marked:
+            owing(lambda s: s - {space})
         return True
+    if time.time() - began >= SLOW_SECS:       # Pinecone hangs: do not hold up turns and questions with it again soon
+        quiet_until[space] = time.time() + RETRY_SECS
     print("memory: could not wipe %s (%s %s)" % (space, code, json.dumps(out)[:200]), flush=True)
-    owed(waiting() | {space})
     return False
 
 
 def clear(space):
-    """True when no wipe is owed on this shelf. An owed wipe is tried once more first."""
-    return space not in waiting() or wipe(space) is True
+    """True when no wipe is owed on this shelf. An owed wipe is tried again first, with a short wait.
+    After a slow failure it is not tried again for a minute, so a hanging Pinecone never holds up
+    a turn or a question for long. A quick failure (a passing gateway error) is tried again at once."""
+    if space not in waiting():
+        return True
+    if time.time() < quiet_until.get(space, 0):
+        return False
+    return wipe(space, timeout=10) is True
 
 
 def remember_moment(m, space=PEOPLE):
@@ -268,9 +305,20 @@ if __name__ == "__main__":
     elif what == "backfill":
         print("saved %d decorations" % backfill())
     elif what == "rebuild":                  # empty the decorations shelf, then fill it again from the saved turns
-        print("wiped" if wipe(SPACE) else "could not wipe it")
+        events = json.load(open(STATE, encoding="utf-8"))["events"]     # read first: stop here if it cannot be read
+        if len(events) >= 400 and "--force" not in sys.argv:
+            print("only the last 400 turns are saved, so older decorations would be lost. Add --force to do it anyway.")
+            sys.exit(1)
+        for _ in range(3):
+            if wipe(SPACE) is True:
+                break
+            time.sleep(5)
+        else:
+            # Pinecone may have done it all the same (an answer that never came back), so the shelf may be empty.
+            print("could not wipe it, or could not hear back: the shelf may be empty now. Run rebuild again.")
+            sys.exit(1)
         time.sleep(10)                       # let the wipe finish before new documents arrive
-        print("saved %d decorations" % backfill())
+        print("saved %d decorations" % remember(events))
     elif what == "ask":
         started = time.time()
         for f in recall(" ".join(sys.argv[2:])):

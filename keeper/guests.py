@@ -17,12 +17,18 @@ Exact facts (who came, when) come from this file. Questions by meaning ("who bro
 something cold?") go to Pinecone when it is connected; without it, the search is by words.
 """
 import json
+import contextlib
 import os
 import re
 import threading
 import time
 
 import memory
+
+try:
+    import fcntl
+except ImportError:                   # not on the Keeper: one process is enough there
+    fcntl = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILE = os.path.join(HERE, "data", "guests.json")
@@ -37,8 +43,9 @@ SMALL_WORDS = set("a an the who what when where did do does is was were it he sh
                   "brought bring sent send made make came come to of for from in on at with and or last time us me party".split())
 
 
-def load():
-    heal()                    # a killed test's copy is never read or written as if it were the real book
+def load(heal_first=True):
+    if heal_first:
+        heal()                # a killed test's copy is never read or written as if it were the real book
     try:
         return json.load(open(FILE, encoding="utf-8"))["guests"]
     except Exception:
@@ -117,19 +124,44 @@ def set_city(name, city):
             save(book)
 
 
-def brought(name, who, city, party, wish, built, held, day=None):
-    """A guest's wish was built. Write it down here, and in Pinecone when it is connected."""
+def brought(name, who, city, party, wish, built, held, day=None, later=False):
+    """A guest's wish was built. Write it down here, and in Pinecone when it is connected.
+
+    later=True writes the book now and returns the Pinecone part to be run afterwards: the room calls it
+    after letting go of its own lock, so a slow Pinecone never holds up the phones and the big screen.
+    """
     today = day or time.strftime("%Y-%m-%d", time.gmtime())
     with LOCK:
         book = load()
         g = book.get(key(name))
         if not g:
-            return
+            return None
         g["brought"] = (g["brought"] + [{"day": today, "party": party, "wish": wish[:200], "built": (built or "")[:120],
                                          "held": bool(held)}])[-MAX_BROUGHT:]
         save(book)
-    memory.remember_moment({"who": g["name"], "relation": g["who"] or who, "city": g["city"] or city, "party": party,
-                            "day": today, "wish": wish, "built": built or "", "held": bool(held)}, shelf())
+        space = shelf()
+    gift = {"day": today, "party": party, "wish": wish[:200]}
+    moment = {"who": g["name"], "relation": g["who"] or who, "city": g["city"] or city,
+              "party": party, "day": today, "wish": wish, "built": built or "", "held": bool(held)}
+
+    def send():
+        memory.remember_moment(moment, space)
+        # The host may have wiped the book while that moment was on its way to Pinecone, or before an
+        # answer that never came back. It may have landed after the wipe: the shelf is wiped again.
+        if not still_in_book(name, gift):
+            memory.owe(space)
+
+    if later:
+        return send
+    send()
+    return None
+
+
+def still_in_book(name, gift):
+    with LOCK:
+        g = load().get(key(name))
+        return bool(g) and any((b["day"], b["party"], b["wish"]) == (gift["day"], gift["party"], gift["wish"])
+                               for b in g["brought"])
 
 
 def shelf():
@@ -142,7 +174,7 @@ def rows():
     """Every remembered moment, newest first, as flat rows."""
     out = []
     for g in load().values():
-        for b in g["brought"]:
+        for b in reversed(g["brought"]):    # newest first, also within one day (the sort below keeps this order)
             out.append({"who": g["name"], "relation": g["who"], "city": g["city"], "party": b["party"],
                         "day": b["day"], "wish": b["wish"], "built": b.get("built", ""), "held": b.get("held", True)})
         for v in g["visits"]:          # a guest who came and brought nothing is remembered too
@@ -197,29 +229,86 @@ def ask(question):
     question = " ".join((question or "").split())[:200]
     if not question:
         return {"by": "words", "answers": []}
+    # Pinecone finishes a wipe in the background, so for a little while it can still find wiped guests.
+    # Only a moment that is still in the guest book is an answer, and the answer is the book's own row:
+    # the book is the truth. It is read after Pinecone answers, so a wipe during the search counts too.
     found = memory.moments(question, space=shelf())
-    if found:
-        return {"by": "meaning", "answers": found}
+    here = {}
+    for r in rows():                       # newest first
+        here.setdefault(moment_key(r), []).append(r)
+    answers = []
+    for m in found:                        # each match takes the next row of its kind: two gifts stay two answers
+        left = here.get(moment_key(m))
+        if left:
+            answers.append(left.pop(0))
+    if answers:
+        return {"by": "meaning", "answers": answers}
     return {"by": "words", "answers": by_words(question)}
 
 
-def forget_all():
+def moment_key(m):
+    """The same moment in the book and in Pinecone: who, at which party, asked for what. Pinecone keeps
+    longer text, so both are cut alike. The day is left out: a guest still in the book with that very
+    wish at that party is enough, the wipe empties the whole book, and the answer is the book's row."""
+    return (key(m.get("who") or "")[:40], (m.get("party") or "")[:60], (m.get("wish") or "")[:200])
+
+
+def forget_all(heal_first=True):
     """The host's wipe button. The web server also wipes the Pinecone copy (forget_memory) and takes
-    the guests out of the room and the hit list."""
+    the guests out of the room and the hit list.
+
+    heal_first=False: the web server has already decided which book this is (the real one, or a running
+    test's copy). Then the book is not swapped halfway: if that test died meanwhile, only its copy is
+    emptied, and the next read puts the real book back untouched."""
     with LOCK:
-        count = len(load())
+        count = len(load(heal_first))
         save({})
     return count
 
 
-def forget_memory():
+def forget_memory(space=None):
     """The Pinecone copy of the book goes too. Says what happened, for the host's screen.
 
     When Pinecone cannot do it right now, the wipe is owed: the copy is never read or added to
-    until a later try works (see memory.wipe).
+    until a later try works (see memory.wipe). Pass the shelf decided with the book's own wipe, so
+    the file and the shelf are always the same book.
     """
-    done = memory.wipe(shelf())
+    done = memory.wipe(space or shelf())
     return {True: "wiped", None: "not connected", False: "owed"}[done]
+
+
+_held = threading.local()
+
+
+@contextlib.contextmanager
+def book_lock():
+    """The guest book, locked against other threads and other processes (a test sets the real book aside
+    from its own process). Only for short steps: never hold it across a call to Pinecone."""
+    with LOCK:
+        if getattr(_held, "depth", 0):                     # already held by this thread: a second flock would wait forever
+            _held.depth += 1
+            try:
+                yield
+            finally:
+                _held.depth -= 1
+            return
+        os.makedirs(os.path.dirname(FILE), exist_ok=True)
+        with open(FILE + ".lock", "a") as lock:
+            if fcntl:
+                fcntl.flock(lock, fcntl.LOCK_EX)          # let go when the file closes
+            _held.depth = 1
+            try:
+                yield
+            finally:
+                _held.depth = 0
+
+
+def test_owner():
+    """The process id of the test that has the real book set aside, as text. Empty when none."""
+    try:
+        return open(OWNER).read().strip() if testing() else ""
+    except OSError:
+        return ""
 
 
 def kept(test):
@@ -228,28 +317,30 @@ def kept(test):
     The real book waits in a file beside it, with a note of which test set it aside. If that test is
     killed, the book is put back before anything reads or writes it again.
     """
-    if testing():
-        print("another test has the guest book right now. Run the tests one at a time.")
-        return 1
-    heal()
-    os.makedirs(os.path.dirname(FILE), exist_ok=True)
-    before = open(FILE, "rb").read() if os.path.exists(FILE) else b'{"guests": {}}'
-    with open(OWNER, "w") as f:           # first say who sets the book aside, then set it aside
-        f.write(str(os.getpid()))
-    with open(SPARE, "wb") as f:
-        f.write(before)
+    with book_lock():                     # the host's wipe waits, so it never lands halfway through this
+        if testing():
+            print("another test has the guest book right now. Run the tests one at a time.")
+            return 1
+        heal()
+        os.makedirs(os.path.dirname(FILE), exist_ok=True)
+        before = open(FILE, "rb").read() if os.path.exists(FILE) else b'{"guests": {}}'
+        with open(OWNER, "w") as f:       # first say who sets the book aside, then set it aside
+            f.write(str(os.getpid()))
+        with open(SPARE, "wb") as f:
+            f.write(before)
     try:
         memory.wipe(memory.TEST_PEOPLE)   # a killed test may have left test guests on the test shelf
         return test()
     finally:
-        try:
-            os.replace(SPARE, FILE)
-        except FileNotFoundError:
-            print("the real guest book was put back in the middle of this test: look for test guests in it")
-        try:
-            os.remove(OWNER)
-        except OSError:
-            pass
+        with book_lock():
+            try:
+                os.replace(SPARE, FILE)
+            except FileNotFoundError:
+                print("the real guest book was put back in the middle of this test: look for test guests in it")
+            try:
+                os.remove(OWNER)
+            except OSError:
+                pass
         if memory.wipe(memory.TEST_PEOPLE) is False:
             print("the test guests could not be wiped from Pinecone's test shelf yet: it is tried again later")
 

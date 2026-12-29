@@ -434,6 +434,7 @@ def result_of(name, text, started):
 
 def write_down(opened, name, last, player_id=None):
     """The end of a wish: the guest book, the win, whose turn is next, and what the screens say."""
+    send = None
     with LOCK:
         room = load()
         if not room or not room.get("open") or room.get("opened") != opened:
@@ -445,9 +446,9 @@ def write_down(opened, name, last, player_id=None):
             try:
                 me = players[index]
                 # Only a town that was found on the map goes on with the gift, never raw typing.
-                guests.brought(me.get("book", name), me.get("who", ""), me.get("city", "") if me.get("place") else "",
-                               room.get("sign", "Merry Christmas"), last["wish"], last.get("name", ""),
-                               last["kind"] == "hit", room.get("day"))
+                send = guests.brought(me.get("book", name), me.get("who", ""), me.get("city", "") if me.get("place") else "",
+                                      room.get("sign", "Merry Christmas"), last["wish"], last.get("name", ""),
+                                      last["kind"] == "hit", room.get("day"), later=True)
             except Exception as e:
                 print("guest book: could not write (%s)" % repr(e)[:200], flush=True)
         if index is not None:
@@ -459,6 +460,11 @@ def write_down(opened, name, last, player_id=None):
         room["building"] = None
         room["last"] = last
         save(room)
+    if send:                                  # the Pinecone copy, after the room's lock: it can be slow
+        try:
+            send()
+        except Exception as e:
+            print("guest book: could not send to the memory (%s)" % repr(e)[:200], flush=True)
 
 
 def play(player_id, name, text, city="", opened=None):

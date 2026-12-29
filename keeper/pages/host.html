@@ -97,8 +97,15 @@
     <div id="bookRow"><input id="q" maxlength="200" placeholder="Who brought the snowman?" autocomplete="off"><button id="askBook">Ask</button></div>
     <div id="answers"></div>
     <button class="link" id="forget">Forget everyone</button>
+    <button class="link" id="signout" hidden>Sign out</button>
   </section>
   <p class="card" id="denied" hidden>This is not the host link. Open the full link you were given, the one with the long secret after the #.</p>
+  <section class="card" id="signin" hidden>
+    <h2>Only the host can open this screen</h2>
+    <p>It runs the party and keeps the guest book. Guests never need to sign in: they join from <b>/play</b> with the room code.</p>
+    <p><a class="big" href="/auth/login" id="signinGo" style="display:inline-block;text-decoration:none">Sign in to host</a></p>
+    <p class="muted"><small>Sign-in is by WorkOS. Burst keeps no password and no email, only a cookie for 12 hours.</small></p>
+  </section>
 </div>
 </div>
 </div>
@@ -166,13 +173,18 @@ async function askBook() {
 }
 $('askBook').onclick = askBook;
 $('q').onkeydown = e => { if (e.key === 'Enter') askBook(); };
+$('signout').onclick = async () => {
+  try { const r = await call('/auth/logout', true); location.href = (r.data && r.data.next) || '/host'; }
+  catch (e) { location.href = '/host'; }
+};
 $('forget').onclick = async () => {
   if (!confirm('Wipe the whole guest book? This cannot be undone.')) return;
   const r = await call('/api/host/forget', true);
   // The copy in Pinecone goes too. When Pinecone cannot do it right now, it is never read again until it is done.
-  const later = r.data.memory === 'owed' ? ' The copy in the memory is wiped as soon as it answers, and is not used until then.' : '';
+  const later = r.data.memory && r.data.memory !== 'wiped'
+    ? ' The copy in the memory could not be reached. It is not used, and it is wiped as soon as it answers.' : '';
   $('answers').innerHTML = r.ok ? '<p><small>The guest book is empty.' + later + '</small></p>'
-                                : '<p><small>That did not work. Try again.</small></p>';
+                                : '<p><small>' + esc((r.data && r.data.error) || 'That did not work. Try again.') + '</small></p>';
 };
 // A guest walked in: greet them on the big screen, and say what the book remembers.
 let greeted = 0;
@@ -270,10 +282,17 @@ async function tick() {
   const sent = key;
   try { r = await call('/api/host/room'); } catch (e) { return; }
   if (sent !== key) return;           // an answer to a question asked with an older link is dropped
-  if (r.status === 403) { $('denied').hidden = false; $('closed').hidden = true; $('opened').hidden = true; $('status').textContent = 'Host link needed'; return; }
+  if (r.status === 403) {
+    // Where sign-in is set up, the host signs in. A wrong secret link also gets the card about the link.
+    const offer = !!r.data.signin;
+    $('signin').hidden = !offer; $('denied').hidden = offer && !key; $('closed').hidden = true; $('opened').hidden = true;
+    $('bookBox').hidden = true; $('playersBox').hidden = true; $('roomButtons').hidden = true; $('mapBox').hidden = true; drawHello(null);
+    $('status').textContent = offer ? 'Sign in to host' : 'Host link needed'; return;
+  }
   if (!r.ok) return;                  // one bad answer from the network changes nothing on the screen
-  $('denied').hidden = true;          // a good answer: the card about the host link goes away
+  $('denied').hidden = true; $('signin').hidden = true;   // a good answer: the cards about getting in go away
   const v = r.data;
+  $('signout').hidden = !v.signed_in;
   $('bookBox').hidden = false;
   drawHello(v.open ? v.welcome : null);
   $('closed').hidden = !!v.open; $('opened').hidden = !v.open; $('playersBox').hidden = !v.open; $('roomButtons').hidden = !v.open;

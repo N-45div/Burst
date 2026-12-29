@@ -48,6 +48,7 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 - **Two Sprites, no keys.** The *Tree* serves the page that gets wrecked. It has no keys, no connectors and no internet. The *Keeper* runs the agent and controls the Tree through Sprite grants. No Fly token is on either Sprite.
 - **Where AI-written code runs.** On the Tree, in a sandboxed frame in each viewer's browser, and in the check's browser on the Keeper. That browser may load the Tree's own address and nothing else. A page that asks any other address for a picture, a script or a new page **bursts**, because a viewer's browser would not refuse it. The self-test has a page that tries to leave, and proves it cannot and that it bursts.
 - **Connectors.** The model is reached through the Ollama connector, so the key never sits on a Sprite. The Pinecone memory and the Deepgram voice go through their connectors too, so no Sprite holds any of those keys.
+- **The host signs in with WorkOS, and no secret is on the Sprite for that either.** Guests never sign in. The host does, because the host screen controls the guest book. The Keeper uses WorkOS AuthKit with PKCE: each sign-in makes a one-time random secret on the Keeper, and only its hash goes to WorkOS. The Keeper holds the public Client ID and nothing else. Setup prints a one-time claim link: whoever signs in with it, within 30 minutes, becomes the host, and nobody else ever can. Each browser keeps its own sign-in in a short cookie, so strangers starting sign-ins fill nothing on the Keeper. WorkOS asks for the password at every sign-in, because the host screen is often a shared TV.
 - **Sleep and schedule.** Both Sprites sleep when idle. A Sprite automation wakes the Keeper for each turn.
 
 ## What is in this repository
@@ -67,7 +68,8 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 | `keeper/places.py` | A typed city becomes a spot on the map |
 | `keeper/guests.py` | The guest book: who came, who they are, what they brought |
 | `keeper/memory.py` | The Pinecone memory: one shelf for decorations, one for the guest book (wiped with it), one for test guests |
-| `keeper/*test.py` | Tests that run on the real Sprites, with the real AI when it can be reached. `selftest.py` breaks the page on purpose |
+| `keeper/signin.py` | The host's WorkOS sign-in, with PKCE, so no WorkOS secret is stored anywhere |
+| `keeper/*test.py` | Tests that run on the real Sprites, with the real AI when it can be reached. `selftest.py` breaks the page on purpose. `wipetest.py` runs anywhere, with a pretend Pinecone |
 | `scripts/` | Small `curl` scripts that drive Sprites through the Sprites API |
 
 ## Set it up yourself
@@ -91,6 +93,9 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 10. The schedule, one lone turn every 15 minutes:
     `bash scripts/ex.sh burst-keeper "sprite-env automation create turn --cron '*/15 * * * *' --exec --timeout 300 --after sleep_if_woken -- /bin/sh -lc 'cd /home/sprite/keeper && python3 turn.py >> data/turn.log 2>&1'"`
 11. The host's secret link: `bash scripts/hostlink.sh`.
+12. Host sign-in (optional). Make a free WorkOS account and use its **staging** environment (no card needed). Take the Client ID from Applications, then:
+    `bash scripts/ex.sh burst-keeper "cd /home/sprite/keeper && python3 signin.py setup CLIENT_ID https://YOUR-KEEPER-ADDRESS"`
+    It prints the three addresses to add in WorkOS (Applications, Default app, Redirects), and a one-time claim link. Open the claim link within 30 minutes and sign in: that makes you the host. Then turn sign-up off in WorkOS. `python3 signin.py reset-host` ends every host cookie and prints a new claim link.
 
 ## Known limits, said plainly
 
@@ -103,6 +108,9 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 - Wrong room codes are counted for each caller only if the proxy in front tells the Keeper who is calling (the `Fly-Client-IP` header). That has not been checked on a public page yet. Without it there is one shared limit.
 - A wish that is still being built at the moment a party runs out of time is not written in the guest book.
 - Pinecone answers by meaning, so a question always gets its closest few moments, even when none is a good match.
+- The host sign-in was tested with a stand-in WorkOS on the Keeper, which checks the PKCE secret the way WorkOS does. A sign-in through the real WorkOS needs the pages to be public first.
+- While a sign-in test runs, the real sign-in settings are set aside, so the host signs in with the secret link for those two minutes. The same link is the way in if someone floods the sign-in.
+- The per-caller sign-in limit needs Fly's proxy to say who is calling (`Fly-Client-IP`). Without it, only the shared backstop of 600 a minute is left.
 
 ## Built with AI help
 

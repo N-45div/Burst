@@ -4,7 +4,8 @@
 /        the show page. A visitor may hit the piñata there, but only with the house's own decorations:
          nothing a visitor does calls a model.
 /play    the phone page for friends in a party room (needs the room code)
-/host    the host's screen (needs the host's secret link)
+/host    the host's screen (the host signs in with WorkOS, or uses the secret link)
+/auth/   the host's WorkOS sign-in and sign-out (see signin.py)
 /tree/   the live piñata, passed through from the private Tree Sprite
 """
 import html
@@ -12,12 +13,15 @@ import json
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import guests
 import housekit
+import memory
 import room
+import signin
 import visitors
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -311,8 +315,36 @@ def sandbox_rules(handler):
     return "sandbox allow-scripts; default-src 'self'%s 'unsafe-inline' 'unsafe-eval' data: blob:" % here
 
 
+def host_ok(handler):
+    """The host: signed in with WorkOS (a cookie), or holding the secret link (a header the page sends)."""
+    return room.is_host(handler.headers.get("X-Burst-Host", "")) or signin.signed_in(handler)
+
+
+def not_host(handler):
+    """The answer to anyone else. It says whether the host can sign in here, so the screen can offer it."""
+    return handler.json(403, {"error": "That is not the host link.", "signin": bool(signin.config())})
+
+
+def signin_page(message):
+    """A small page for a sign-in that did not work."""
+    return ("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
+            "<title>Burst sign-in</title><link rel=stylesheet href='/look.css'><main style='max-width:560px;margin:60px auto;padding:20px'>"
+            "<h1>Sign-in did not work</h1><p>%s</p><p><a href='/host'>Back to the host screen</a></p></main>" % html.escape(message))
+
+
 class Handler(BaseHTTPRequestHandler):
     timeout = 20          # a connection that sends nothing is closed, so idle sockets cannot pile up
+
+    def go(self, where, cookies=()):
+        """Send the browser somewhere else, maybe setting cookies (whole Set-Cookie values)."""
+        self.send_response(303)
+        self.send_header("Location", where)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")     # the one-time code and the claim never leave in a Referer
+        for c in cookies:
+            self.send_header("Set-Cookie", c)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def send(self, code, body, ctype, sandbox=False):
         self.send_response(code)
@@ -349,9 +381,30 @@ class Handler(BaseHTTPRequestHandler):
             view = room.view(self.headers.get("X-Burst-Token", ""))
             return self.json(200, view) if view else self.json(401, {"error": "You are not in a room."})
         if path == "/api/host/room":
-            if not room.is_host(self.headers.get("X-Burst-Host", "")):
-                return self.json(403, {"error": "That is not the host link."})
-            return self.json(200, room.host_view())
+            if not host_ok(self):
+                return not_host(self)
+            return self.json(200, dict(room.host_view(), signed_in=signin.signed_in(self)))
+        if path in ("/auth/login", "/auth/callback"):
+            q = urllib.parse.parse_qs(self.path.partition("?")[2])
+            one = lambda k: (q.get(k) or [""])[0]
+            if path == "/auth/login":
+                try:
+                    where, flow = signin.start(one("claim"))
+                    return self.go(where, [signin.flow_cookie(flow)])
+                except signin.No as no:
+                    return self.send(409, signin_page(str(no)).encode(), "text/html; charset=utf-8")
+            if one("error"):
+                # Only a short fixed text is shown: the description is anybody's text, on this site's own address.
+                # %r: anybody can send this, so it is logged as one quoted line, never as lines of its own
+                print("signin: WorkOS sent back %r: %r" % (one("error")[:80], one("error_description")[:200]), flush=True)
+                said = " (%s)" % one("error") if re.fullmatch(r"[a-z_]{1,40}", one("error")) else ""
+                return self.send(400, signin_page("WorkOS did not finish the sign-in%s. Start again from the host screen." % said).encode(),
+                                 "text/html; charset=utf-8")
+            try:
+                token = signin.finish(one("code"), one("state"), signin.flow_of(self), caller_of(self))
+                return self.go("/host", [signin.set_cookie(token), signin.flow_cookie("")])
+            except signin.No as no:
+                return self.send(403, signin_page(str(no)).encode(), "text/html; charset=utf-8")
         if path == "/api/show":
             return self.json(200, visitors.view())
         if path == "/state.json":
@@ -389,20 +442,38 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/wish":
                 room.wish(self.headers.get("X-Burst-Token", ""), body.get("wish"))
                 return self.json(200, {"ok": True})
+            if path == "/auth/logout":
+                where = signin.sign_out(self)
+                self.send_response(200)
+                self.send_header("Set-Cookie", signin.set_cookie(""))
+                body = json.dumps({"next": where}).encode()
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                return self.wfile.write(body)
             if path in ("/api/host/ask", "/api/host/forget"):
-                if not room.is_host(self.headers.get("X-Burst-Host", "")):
-                    return self.json(403, {"error": "That is not the host link."})
+                if not host_ok(self):
+                    return not_host(self)
                 if path.endswith("ask"):
                     return self.json(200, guests.ask(str(body.get("q") or "")))
-                count = guests.forget_all()
-                copy = guests.forget_memory()        # the Pinecone copy of the book
-                # The room and the public hit list forget the guests too. While a running test has set the
-                # real guest book aside, the real hit list is left alone: a test wipes only test guests.
-                room.forget(hit_list=not guests.testing())
+                with guests.book_lock():              # also against a test setting the book aside right now
+                    # While a test has the real book set aside, only that test may wipe: the host's wipe
+                    # would empty the test's copy and leave the real guests in place.
+                    guests.heal()                     # a dead test's copy is put away first, then the book is decided once
+                    owner = guests.test_owner()
+                    if owner and self.headers.get("X-Burst-Test", "") != owner:
+                        return self.json(409, {"error": "A test is using the guest book right now. Try again in a few minutes."})
+                    space = memory.TEST_PEOPLE if owner else memory.PEOPLE   # the file and the shelf are the same book
+                    memory.owe(space)                 # written down with the book's own wipe: a crash after this loses nothing
+                    count = guests.forget_all(heal_first=False)
+                # The room and the public hit list forget the guests first, then the slower Pinecone copy.
+                # A test wipes only test guests, so the real hit list is left alone then.
+                room.forget(hit_list=not owner)
+                copy = guests.forget_memory(space)
                 return self.json(200, {"forgotten": count, "memory": copy})
             if path in ("/api/host/open", "/api/host/close", "/api/host/skip"):
-                if not room.is_host(self.headers.get("X-Burst-Host", "")):
-                    return self.json(403, {"error": "That is not the host link."})
+                if not host_ok(self):
+                    return not_host(self)
                 if path.endswith("open"):
                     room.open_room(body.get("sign"), body.get("picture"), body.get("tz"))
                 else:
@@ -419,5 +490,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     room.host_key()
     guests.heal()           # a test that was killed may have left the real guest book aside
+    signin.heal()           # or the real sign-in settings
     room.recover()          # a turn that was cut off by a restart has nobody left to finish it
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
