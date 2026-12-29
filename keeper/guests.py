@@ -129,7 +129,13 @@ def brought(name, who, city, party, wish, built, held, day=None):
                                          "held": bool(held)}])[-MAX_BROUGHT:]
         save(book)
     memory.remember_moment({"who": g["name"], "relation": g["who"] or who, "city": g["city"] or city, "party": party,
-                            "day": today, "wish": wish, "built": built or "", "held": bool(held)})
+                            "day": today, "wish": wish, "built": built or "", "held": bool(held)}, shelf())
+
+
+def shelf():
+    """Where this book's moments live in Pinecone. While a test has the real book set aside, test guests
+    go on a test shelf, so they never answer a real question."""
+    return memory.TEST_PEOPLE if testing() else memory.PEOPLE
 
 
 def rows():
@@ -191,19 +197,29 @@ def ask(question):
     question = " ".join((question or "").split())[:200]
     if not question:
         return {"by": "words", "answers": []}
-    found = memory.moments(question)
+    found = memory.moments(question, space=shelf())
     if found:
         return {"by": "meaning", "answers": found}
     return {"by": "words", "answers": by_words(question)}
 
 
 def forget_all():
-    """The host's wipe button. The web server also takes the guests out of the room and the hit list.
-    The Pinecone copy cannot be wiped from here yet (Pinecone is not connected): see PLAN.md."""
+    """The host's wipe button. The web server also wipes the Pinecone copy (forget_memory) and takes
+    the guests out of the room and the hit list."""
     with LOCK:
         count = len(load())
         save({})
     return count
+
+
+def forget_memory():
+    """The Pinecone copy of the book goes too. Says what happened, for the host's screen.
+
+    When Pinecone cannot do it right now, the wipe is owed: the copy is never read or added to
+    until a later try works (see memory.wipe).
+    """
+    done = memory.wipe(shelf())
+    return {True: "wiped", None: "not connected", False: "owed"}[done]
 
 
 def kept(test):
@@ -223,6 +239,7 @@ def kept(test):
     with open(SPARE, "wb") as f:
         f.write(before)
     try:
+        memory.wipe(memory.TEST_PEOPLE)   # a killed test may have left test guests on the test shelf
         return test()
     finally:
         try:
@@ -233,6 +250,8 @@ def kept(test):
             os.remove(OWNER)
         except OSError:
             pass
+        if memory.wipe(memory.TEST_PEOPLE) is False:
+            print("the test guests could not be wiped from Pinecone's test shelf yet: it is tried again later")
 
 
 def testing():

@@ -47,7 +47,7 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 - **Whole-computer rewind.** The AI may write files and run commands, not only HTML. A checkpoint puts the whole machine back. A fingerprint of the page's files proves each rewind. The self-test also leaves a file outside the page's folder, and checks that the rewind takes it away.
 - **Two Sprites, no keys.** The *Tree* serves the page that gets wrecked. It has no keys, no connectors and no internet. The *Keeper* runs the agent and controls the Tree through Sprite grants. No Fly token is on either Sprite.
 - **Where AI-written code runs.** On the Tree, in a sandboxed frame in each viewer's browser, and in the check's browser on the Keeper. That browser may load the Tree's own address and nothing else. A page that asks any other address for a picture, a script or a new page **bursts**, because a viewer's browser would not refuse it. The self-test has a page that tries to leave, and proves it cannot and that it bursts.
-- **Connectors.** The model is reached through the Ollama connector, so the key never sits on a Sprite. A Pinecone memory is written but not switched on yet.
+- **Connectors.** The model is reached through the Ollama connector, so the key never sits on a Sprite. The Pinecone memory and the Deepgram voice go through their connectors too, so no Sprite holds any of those keys.
 - **Sleep and schedule.** Both Sprites sleep when idle. A Sprite automation wakes the Keeper for each turn.
 
 ## What is in this repository
@@ -66,7 +66,7 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 | `keeper/pages/look.css` | The look of every screen |
 | `keeper/places.py` | A typed city becomes a spot on the map |
 | `keeper/guests.py` | The guest book: who came, who they are, what they brought |
-| `keeper/memory.py` | The Pinecone memory, for decorations and for people (not live yet) |
+| `keeper/memory.py` | The Pinecone memory: one shelf for decorations, one for the guest book (wiped with it), one for test guests |
 | `keeper/*test.py` | Tests that run on the real Sprites, with the real AI when it can be reached. `selftest.py` breaks the page on purpose |
 | `scripts/` | Small `curl` scripts that drive Sprites through the Sprites API |
 
@@ -102,7 +102,7 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 - While a wish is being checked, the open `/tree/` view already shows it for a few seconds. The big screen and the phones load the live view again only when the turn has finished.
 - Wrong room codes are counted for each caller only if the proxy in front tells the Keeper who is calling (the `Fly-Client-IP` header). That has not been checked on a public page yet. Without it there is one shared limit.
 - A wish that is still being built at the moment a party runs out of time is not written in the guest book.
-- The Pinecone memory has never run against Pinecone.
+- Pinecone answers by meaning, so a question always gets its closest few moments, even when none is a good match.
 
 ## Built with AI help
 

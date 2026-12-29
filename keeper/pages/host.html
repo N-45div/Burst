@@ -166,7 +166,14 @@ async function askBook() {
 }
 $('askBook').onclick = askBook;
 $('q').onkeydown = e => { if (e.key === 'Enter') askBook(); };
-$('forget').onclick = async () => { if (confirm('Wipe the whole guest book? This cannot be undone.')) { await call('/api/host/forget', true); $('answers').innerHTML = '<p><small>The guest book is empty.</small></p>'; } };
+$('forget').onclick = async () => {
+  if (!confirm('Wipe the whole guest book? This cannot be undone.')) return;
+  const r = await call('/api/host/forget', true);
+  // The copy in Pinecone goes too. When Pinecone cannot do it right now, it is never read again until it is done.
+  const later = r.data.memory === 'owed' ? ' The copy in the memory is wiped as soon as it answers, and is not used until then.' : '';
+  $('answers').innerHTML = r.ok ? '<p><small>The guest book is empty.' + later + '</small></p>'
+                                : '<p><small>That did not work. Try again.</small></p>';
+};
 // A guest walked in: greet them on the big screen, and say what the book remembers.
 let greeted = 0;
 function drawHello(w) {

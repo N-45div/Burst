@@ -10,10 +10,12 @@ Pinecone also makes the embeddings, so this file never handles a vector.
 Pinecone is reached through the Sprites connector, so no key is on this Sprite.
 With no Pinecone connection, everything here quietly does nothing. The game never waits on its memory.
 
-It has a second shelf, "people": who came to a party and what they brought. That one does keep
-first names, on purpose, so the host can ask "who brought the train?". See guests.py.
+Party guests' turns are left out of that shelf. They go on a second shelf, "people": who came to a
+party and what they brought. That one does keep first names, on purpose, so the host can ask
+"who brought the train?" (see guests.py), and the host's wipe button empties it. Test guests get a
+shelf of their own, "people-test", emptied when the test ends.
 
-Usage: python3 memory.py status | setup | backfill | ask "falling snow" | who "something cold"
+Usage: python3 memory.py status | setup | backfill | rebuild | ask "falling snow" | who "something cold"
 """
 import json
 import os
@@ -32,7 +34,9 @@ API_VERSION = "2026-10"             # the first version with search fusion
 CLOSEST = 6                         # how many past decorations one question looks at
 FIELDS = ["text", "name", "wish", "outcome", "reason", "by", "round", "hit"]
 PEOPLE = "people"                   # the namespace for who came and what they brought
+TEST_PEOPLE = "people-test"         # the same for test guests, wiped when a test ends
 MOMENT_FIELDS = ["text", "who", "relation", "city", "party", "day", "wish", "built", "held"]
+WIPES = os.path.join(HERE, "data", "memory-wipes.json")   # wipes Pinecone has not done yet
 
 _base = []
 
@@ -102,12 +106,21 @@ def doc_of(event):
     return doc
 
 
+def guest(event):
+    """A turn a party guest asked for. The same rule as turn.guest_turn."""
+    return bool(event.get("guest") or (event.get("player") and event["player"] != "A visitor"))
+
+
 def remember(events):
-    """Save decorations. Returns how many were saved. Never raises."""
-    if not base():
+    """Save decorations. Returns how many were saved. Never raises.
+
+    A party guest's turn is never sent: what a guest asked for lives only in the guest book and on
+    its own shelf, which the host's wipe button clears. This shelf keeps the lone and visitor turns.
+    """
+    todo = [doc_of(e) for e in events if e.get("kind") != "note" and e.get("name") and not guest(e)]
+    if not todo or not base():
         return 0
     saved = 0
-    todo = [doc_of(e) for e in events if e.get("kind") != "note" and e.get("name")]
     try:
         for i in range(0, len(todo), 90):                 # Pinecone embeds at most 96 texts per request
             code, out = call("POST", docs("upsert"), {"documents": todo[i:i + 90]}, timeout=30)
@@ -150,9 +163,56 @@ def recall(text, top_k=CLOSEST):
     return search(text, SPACE, FIELDS, "name", top_k)
 
 
-def remember_moment(m):
-    """Save one moment of a party: who came and what they brought. Returns 1 when saved. Never raises."""
+def waiting():
+    """The shelves a wipe is still owed on."""
+    try:
+        return set(json.load(open(WIPES, encoding="utf-8")))
+    except Exception:
+        return set()
+
+
+def owed(spaces):
+    try:
+        os.makedirs(os.path.dirname(WIPES), exist_ok=True)
+        tmp = "%s.%d.tmp" % (WIPES, os.getpid())
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(sorted(spaces), f)
+        os.replace(tmp, WIPES)
+    except OSError as e:
+        print("memory: could not write down a wipe (%s)" % repr(e)[:120], flush=True)
+
+
+def wipe(space):
+    """Delete every document on one shelf. Never raises.
+
+    True when Pinecone did it (or the shelf was never there), False when Pinecone said no, None when
+    Pinecone is not connected right now. Unless it is True, the wipe is written down, and that shelf
+    is neither read nor written until a later try succeeds.
+    """
     if not base():
+        owed(waiting() | {space})
+        return None
+    try:
+        code, out = call("POST", docs("delete", space), {"delete_all": True}, timeout=30)
+    except Exception as e:
+        code, out = 0, {"error": repr(e)[:200]}
+    if code in (200, 202, 204, 404):           # 404: the shelf, or the whole index, was never made
+        if space in waiting():
+            owed(waiting() - {space})
+        return True
+    print("memory: could not wipe %s (%s %s)" % (space, code, json.dumps(out)[:200]), flush=True)
+    owed(waiting() | {space})
+    return False
+
+
+def clear(space):
+    """True when no wipe is owed on this shelf. An owed wipe is tried once more first."""
+    return space not in waiting() or wipe(space) is True
+
+
+def remember_moment(m, space=PEOPLE):
+    """Save one moment of a party: who came and what they brought. Returns 1 when saved. Never raises."""
+    if not base() or not clear(space):
         return 0
     text = "%s%s%s came to the party \"%s\" on %s and asked for: %s. The AI built: %s. It %s." % (
         m["who"], " (" + m["relation"] + ")" if m.get("relation") else "", " from " + m["city"] if m.get("city") else "",
@@ -162,7 +222,7 @@ def remember_moment(m):
            "party": m["party"][:60], "day": m["day"], "wish": m["wish"][:300], "built": (m.get("built") or "")[:120],
            "held": bool(m.get("held"))}
     try:
-        code, out = call("POST", docs("upsert", PEOPLE), {"documents": [doc]}, timeout=30)
+        code, out = call("POST", docs("upsert", space), {"documents": [doc]}, timeout=30)
         if code in (200, 201, 202):
             return 1
         print("memory: could not save a moment (%s %s)" % (code, json.dumps(out)[:200]), flush=True)
@@ -171,9 +231,14 @@ def remember_moment(m):
     return 0
 
 
-def moments(question, top_k=5):
-    """The party moments closest in meaning to a question, such as "who brought something cold?"."""
-    return search(question, PEOPLE, MOMENT_FIELDS, "who", top_k)
+def moments(question, top_k=5, space=PEOPLE):
+    """The party moments closest in meaning to a question, such as "who brought something cold?".
+
+    Nothing while a wipe of that shelf is still owed: a wiped guest is never an answer.
+    """
+    if not base() or not clear(space):
+        return []
+    return search(question, space, MOMENT_FIELDS, "who", top_k)
 
 
 def odds(text=None, found=None):
@@ -201,6 +266,10 @@ if __name__ == "__main__":
     if what == "setup":
         print(setup())
     elif what == "backfill":
+        print("saved %d decorations" % backfill())
+    elif what == "rebuild":                  # empty the decorations shelf, then fill it again from the saved turns
+        print("wiped" if wipe(SPACE) else "could not wipe it")
+        time.sleep(10)                       # let the wipe finish before new documents arrive
         print("saved %d decorations" % backfill())
     elif what == "ask":
         started = time.time()

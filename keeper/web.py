@@ -395,10 +395,11 @@ class Handler(BaseHTTPRequestHandler):
                 if path.endswith("ask"):
                     return self.json(200, guests.ask(str(body.get("q") or "")))
                 count = guests.forget_all()
+                copy = guests.forget_memory()        # the Pinecone copy of the book
                 # The room and the public hit list forget the guests too. While a running test has set the
                 # real guest book aside, the real hit list is left alone: a test wipes only test guests.
                 room.forget(hit_list=not guests.testing())
-                return self.json(200, {"forgotten": count})
+                return self.json(200, {"forgotten": count, "memory": copy})
             if path in ("/api/host/open", "/api/host/close", "/api/host/skip"):
                 if not room.is_host(self.headers.get("X-Burst-Host", "")):
                     return self.json(403, {"error": "That is not the host link."})

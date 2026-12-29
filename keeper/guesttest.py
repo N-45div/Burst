@@ -40,6 +40,17 @@ def check(what, ok, detail=""):
     print("%-64s %s %s" % (what, "PASS" if ok else "FAIL", detail))
 
 
+def wait_for(ok, secs=90):
+    """Ask again every 3 seconds, for up to secs. Pinecone needs a moment after a write or a wipe."""
+    end = time.time() + secs
+    while True:
+        if ok():
+            return True
+        if time.time() > end:
+            return False
+        time.sleep(3)
+
+
 def main():
     key = room.host_key()
     room.close_room()
@@ -77,6 +88,16 @@ def main():
     check("the book fills in who she is and her city without being told", me.get("who", "").startswith("b") or "granddaughter" in me.get("who", ""), "%s / %s" % (me.get("who"), me.get("city")))
     check("her city is on the map again", me.get("city") == "Pune")
 
+    if memory.base():
+        # Pinecone takes up to a minute before new moments can be found.
+        on_shelf = lambda: {m["who"] for m in memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE)}
+        check("Pinecone has the test guests, on the test shelf", wait_for(lambda: on_shelf() >= {"Maya", "Tom"}), sorted(on_shelf()))
+        real = {m["who"] for m in memory.moments("snowman sunglasses toy train football", 10, memory.PEOPLE)}
+        check("and not on the real guests' shelf", not real & {"Maya", "Tom"}, sorted(real))
+    check("a party guest's turn never goes on the shared decorations shelf",
+          memory.remember([{"kind": "hit", "name": "Cool Snowman", "player": "Maya", "wish": "a snowman", "round": 1, "hit": 1,
+                            "t": "2026-12-29T00:00:00Z", "ok": True}]) == 0)
+
     # Asking the book.
     st, a = call("/api/host/ask", {"q": "who brought the snowman?"}, host=key)
     check("the host can ask who brought the snowman", st == 200 and a["answers"] and a["answers"][0]["who"] == "Maya", "%s, found by %s" % (a["answers"][0]["who"] if a.get("answers") else None, a.get("by")))
@@ -91,6 +112,11 @@ def main():
     # Wiping it.
     st, out = call("/api/host/forget", {}, host=key)
     check("the host can wipe the whole book", st == 200 and out.get("forgotten") == 2 and guests.load() == {})
+    if memory.base():
+        check("the wipe empties Pinecone's copy too", out.get("memory") == "wiped" and
+              wait_for(lambda: not memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE), 60), out.get("memory"))
+        st, a = call("/api/host/ask", {"q": "who brought the snowman?"}, host=key)
+        check("after the wipe, nobody is an answer", st == 200 and a["answers"] == [], json.dumps(a)[:120])
     call("/api/host/close", {}, host=key)
     r = room.load() or {}
     check("the closed room forgets its players too", not r.get("players") and not r.get("welcome") and not r.get("last"))
