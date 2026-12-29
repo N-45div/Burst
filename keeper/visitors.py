@@ -66,7 +66,7 @@ def play(idea):
             last = {"kind": "hit" if e["ok"] else "burst", "idea": idea, "t": time.time(), "name": e["name"],
                     "hit": e["hit"], "round": e["round"], "reason": e.get("reason", ""), "shot": e.get("shot", ""),
                     "restore_s": e.get("restore_s"), "restored": e.get("restored"), "survived": e.get("survived"),
-                    "keep": e.get("keep", "")}
+                    "keep": e.get("keep", ""), "undid": e.get("undid") or 0}
     except Exception as e:
         print("visitor turn failed:", repr(e)[:200], flush=True)
     finally:
@@ -86,7 +86,7 @@ def view():
         # "stuck" is true while the Tree is being rewound, and after a rewind that did not work.
         out.update(round=s["round"], hits=s["hits"], record=s["record"], bursts=s["bursts"],
                    last_restore_s=s.get("last_restore_s"), stuck=bool(s.get("stuck")),
-                   rewinding=any(e.get("rewinding") for e in s["events"][-5:]))
+                   rewinding=any(e.get("rewinding") for e in s["events"][-5:]), rewind=room.rewind_of(s["events"]))
     except Exception:
-        out.update(round=1, hits=0, record=0, bursts=0, last_restore_s=None, stuck=False, rewinding=False)
+        out.update(round=1, hits=0, record=0, bursts=0, last_restore_s=None, stuck=False, rewinding=False, rewind=None)
     return out

@@ -38,11 +38,11 @@ PICTURES = {"tree": "\U0001F384", "cake": "\U0001F382", "party": "\U0001F389", "
 MAX_HINTS = 240          # questions one party may ask the memory (3 per wish)
 MAX_WISHES = 80          # a cap on what one party can spend on the AI
 WISH_CHARS = 200
-AWAY_AFTER = 15          # seconds without a sign of life before a player is skipped
+AWAY_AFTER = 45          # seconds without a sign of life before a player is skipped (the host can skip sooner)
 MAX_LISTENS = 80         # wishes one party may say out loud instead of typing (Deepgram costs money)
 MAX_LISTENS_EACH = 12    # the same for one guest (counted by name, so joining again does not start over)
 LISTEN_GAP = 2           # seconds between two recordings from one guest
-MAX_SPOKEN = 8000        # characters the big screen may have Deepgram say in one party (a line said again is free)
+MAX_SPOKEN = 12000       # characters the big screen may have Deepgram say in one party (a line said again is free)
 RECAP_WISH = 60          # how much of a wish the spoken recap repeats
 
 LOCK = threading.RLock()
@@ -86,6 +86,28 @@ def is_open(room):
     return bool(room) and room.get("open") and time.time() < room["closes"]
 
 
+HELLO_SHOWN = 20          # seconds the welcome banner covers the bottom of the live page (the voice may say it later)
+REWIND_SHOWN = 20         # seconds a finished rewind stays in the score, so every screen sees how it ended
+REWIND_LONGEST = 90       # a rewind still "running" after this was cut off: the next turn tries again
+
+
+def rewind_of(events):
+    """The newest burst's rewind, for the screens: while the Tree goes back, and for a short while after.
+    Only what is in the score: which checkpoint, since when, how long it took and the files' fingerprint."""
+    for e in reversed(events[-8:]):
+        if e.get("ok") or e.get("kind") == "note" or not e.get("rewind_from"):
+            continue
+        since = time.time() - e["rewind_from"]
+        going = bool(e.get("rewinding"))
+        if (going and since > REWIND_LONGEST) or (not going and since - (e.get("restore_s") or 0) > REWIND_SHOWN):
+            return None
+        return {"id": e["rewind_from"], "rewinding": going, "since": round(max(0, since), 1),
+                "checkpoint": e.get("checkpoint") or "", "restored": e.get("restored"),
+                "restore_s": e.get("restore_s"), "fingerprint": e.get("fingerprint") or "", "tries": e.get("restore_tries"),
+                "undid": e.get("undid") or 0}
+    return None
+
+
 def game():
     """The score the Keeper keeps for every round, party or not."""
     try:
@@ -97,9 +119,9 @@ def game():
         top = sorted(bursts.items(), key=lambda kv: -kv[1])[:5]
         # "stuck" is true while the Tree is being rewound, and after a rewind that did not work.
         return {"round": s["round"], "hits": s["hits"], "record": s["record"], "stuck": bool(s.get("stuck")),
-                "cities": [{"city": c, "bursts": n} for c, n in top]}
+                "cities": [{"city": c, "bursts": n} for c, n in top], "rewind": rewind_of(s["events"])}
     except Exception:
-        return {"round": 1, "hits": 0, "record": 0, "stuck": False}
+        return {"round": 1, "hits": 0, "record": 0, "stuck": False, "rewind": None}
 
 
 def run_turn(*args):
@@ -377,7 +399,7 @@ def host_view():
             return {"open": False, "ai_resting": ai_resting()}
         out = describe(room)
         out["code"] = room["code"]
-        if room.get("welcome") and time.time() - room["welcome"]["t"] < 45:
+        if room.get("welcome") and time.time() - room["welcome"]["t"] < HELLO_SHOWN:
             out["welcome"] = room["welcome"]
         return out
 
@@ -446,7 +468,7 @@ def result_of(name, text, started):
             "name": e["name"], "hit": e["hit"], "round": e["round"], "reason": e.get("reason", ""),
             "shot": e.get("shot", ""), "restore_s": e.get("restore_s"), "restored": e.get("restored"),
             "survived": e.get("survived"), "memory": e.get("memory"), "city": e.get("city", ""),
-            "house": bool(e.get("fallback")), "keep": e.get("keep", "")}
+            "house": bool(e.get("fallback")), "keep": e.get("keep", ""), "undid": e.get("undid") or 0}
 
 
 def write_down(opened, name, last, player_id=None):
@@ -475,6 +497,9 @@ def write_down(opened, name, last, player_id=None):
                 room["turn"] = (index + 1) % len(players)   # a miss means the same player goes again
         room["status"] = "idle"
         room["building"] = None
+        if last["kind"] != "miss":
+            up = whose_turn(room)
+            last["next"] = up["name"] if up else ""
         room["last"] = last
         save(room)
     if send:                                  # the Pinecone copy, after the room's lock: it can be slow
@@ -523,6 +548,68 @@ def bare(text, most=WISH_CHARS):
     return text
 
 
+# What a guest says they are to the host. These are said as "the granddaughter"; anything else is said as typed.
+KIN = set("""granddaughter grandson grandchild grandkid daughter son child kid sister brother sibling cousin niece nephew
+aunt aunty auntie uncle mother mum mom mummy mommy father dad daddy papa parent wife husband partner spouse fiance
+fiancee girlfriend boyfriend friend neighbour neighbor colleague coworker classmate schoolmate roommate flatmate
+teacher student boss godchild goddaughter godson godmother godfather stepdaughter stepson stepmother stepfather
+grandmother grandfather grandma grandpa granny grandad granddad carer caregiver nurse helper""".split()) | {
+    "best friend", "old friend", "family friend", "school friend", "work friend", "next door neighbour",
+    "great granddaughter", "great grandson", "great-granddaughter", "great-grandson", "son-in-law",
+    "daughter-in-law", "mother-in-law", "father-in-law", "sister-in-law", "brother-in-law"}
+NOT_KIN = {"me", "i", "myself", "nobody", "no one", "none", "no", "nothing", "guest", "unknown", "idk", "na", "n/a",
+           "-", "?", "x", "yes", "ok", "test"}
+
+
+OWNERS = ("my", "your", "the", "a", "an", "his", "her", "their", "our")
+JOINS = ("from", "of", "to", "and", "or", "with", "at", "in", "for", "&")
+
+
+def relation(who):
+    """What a guest is to the host, as it is said aloud, so the line never sounds odd:
+    "Granddaughter", "her daughter"         -> "the granddaughter", "the daughter"
+    "a friend from work", "the host"         -> "the friend from work", "the host"
+    "granddaughter of Rose", "Maya’s cousin" -> said as typed
+    "Maya" (a name alone), "me", "from work" -> nothing: only the name and the town are said."""
+    words = bare(who, 24).split()
+    owned = False
+    while words and words[0].lower() in OWNERS:
+        words, owned = words[1:], True
+    while words and words[-1].lower() in OWNERS + JOINS:        # an answer cut short ends on a whole thought
+        words = words[:-1]
+    said = " ".join(words)
+    if not said or said.lower() in NOT_KIN or words[0].lower() in JOINS:
+        return ""
+    if said.lower() in KIN:
+        return "the " + said.lower()
+    if owned:
+        first = words[0]
+        if first.lower() in KIN or first.lower() in ("best", "old", "school", "work", "family", "next", "great"):
+            said = first.lower() + said[len(first):]
+        return "the " + said
+    if len(words) == 1 and said[:1].isupper():
+        return ""                                               # a name on its own says nothing about who they are
+    return said
+
+
+def about_guest(who, city):
+    """ "the granddaughter from Pune", "granddaughter of Rose, from Pune", "the neighbour", "from Pune" or nothing."""
+    rel = relation(who)
+    if rel and city:
+        plain = rel.startswith("the ") and " from " not in rel             # "the friend from work, from Pune"
+        return "%s%s from %s" % (rel, "" if plain else ",", city)
+    return rel or ("from " + city if city else "")
+
+
+def spoken_day(day, this_year=""):
+    """ "28 Dec 2026" as it is said: "28 December", with the year only when it is not this year's."""
+    try:
+        t = time.strptime(day, "%d %b %Y")
+        return time.strftime("%d %B", t).lstrip("0") + ("" if str(t.tm_year) == this_year[:4] else " %d" % t.tm_year)
+    except (TypeError, ValueError):
+        return day or "an earlier day"
+
+
 def same_moment(a, b):
     try:
         return abs(float(a) - float(b)) < 0.001
@@ -542,11 +629,15 @@ def line(about, t):
             w = room.get("welcome")
             if not w or time.time() - w["t"] >= 45 or not same_moment(w["t"], t):
                 raise Refused("Nothing to say.")
+            who = about_guest(w.get("who", ""), found_city(room, w["name"]))
+            town_only = who.startswith("from ")
+            who = (" " if town_only else ", ") + who if who else ""      # "Ada from Pune", "Ada, the aunt from Pune"
             if w.get("back"):
                 then = (" brought %s." % bare(w["last_wish"])) if w.get("last_wish") else (" came to %s." % bare(w.get("last_party")))
-                return "%s is back! Last time, on %s, %s%s" % (w["name"], w.get("last_day", "an earlier day"), w["name"], then)
-            city = found_city(room, w["name"])
-            return "Say hello to %s%s!" % (w["name"], ", from " + city if city else "")
+                # "Ada from Pune is back!", never "Ada is back from Pune!" (she did not just come back from there).
+                hello = "%s%s is back!" % (w["name"], who) if town_only else "%s is back%s!" % (w["name"], who)
+                return "%s Last time, on %s, %s%s" % (hello, spoken_day(w.get("last_day"), room.get("day") or ""), w["name"], then)
+            return "Say hello to %s%s!" % (w["name"], who)
         if about == "building":
             b = room.get("building")
             if room["status"] != "working" or not b or not same_moment(b["t"], t):
@@ -557,12 +648,13 @@ def line(about, t):
             last = room.get("last")
             if not last or last.get("kind") not in ("hit", "burst") or not same_moment(last["t"], t):
                 raise Refused("Nothing to say.")
+            up = (" %s, your turn!" % last["next"]) if last.get("next") else ""     # for a guest who cannot read the screen
             if last["kind"] == "hit":
-                return "It held! That was hit number %s." % last.get("hit", "")
+                return "It held! That was hit number %s.%s" % (last.get("hit", ""), up)
             back = ("The rewind did not work this time." if last.get("restored") is False else
                     "The whole computer went back in time in %d seconds." % max(1, round(last["restore_s"]))
                     if last.get("restore_s") else "The whole computer went back in time.")
-            return "Boom! %s's wish burst the page. %s wins the round! %s" % (last["player"], last["player"], back)
+            return "Boom! %s's wish burst the page. %s wins the round! %s%s" % (last["player"], last["player"], back, up)
     raise Refused("Nothing to say.")
 
 

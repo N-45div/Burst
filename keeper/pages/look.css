@@ -45,8 +45,19 @@ input::placeholder,textarea::placeholder{color:#A9A6D0}
 .burst{background:var(--coral);color:var(--ground)}
 .burst small{color:var(--ground)}
 .burst img{width:100%;display:block;margin-top:10px;border-radius:14px}
+/* The rewind, over the live page: while the Tree Sprite goes back to its checkpoint, and a few seconds after. */
+.rewind{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;gap:clamp(10px,2vw,28px);padding:4%;background:rgba(20,18,43,.9);overflow:hidden}
+.rewind .rwIcon{font-size:clamp(36px,6vw,92px);line-height:1}
+.rewind .rwText{display:flex;flex-direction:column;gap:8px;min-width:0;max-width:62%}
+.rewind b{font-family:'Fredoka','Nunito',sans-serif;font-weight:700;font-size:clamp(22px,3.2vw,50px);line-height:1.1;color:var(--sun)}
+.rewind.back b{color:var(--mint)}
+.rewind span{font-size:clamp(14px,1.5vw,24px);font-weight:700;line-height:1.35}
+.rewind code{font-family:ui-monospace,Consolas,monospace;background:var(--line);color:var(--mint);padding:0 8px;border-radius:8px}
+.rewind .rwClock{font:700 clamp(28px,4.6vw,72px) 'Fredoka','Nunito',sans-serif;font-variant-numeric:tabular-nums;min-width:4ch;text-align:right}
+@media (max-width:600px){.rewind .rwIcon{display:none}.rewind .rwText{max-width:none}}
 [hidden]{display:none!important}
 /* Movement only for people who have not asked their device for less of it. */
-@media (prefers-reduced-motion:no-preference){.burst{animation:shake .5s 3}.pop{animation:pop .45s ease-out}}
+@media (prefers-reduced-motion:no-preference){.burst{animation:shake .5s 3}.pop{animation:pop .45s ease-out}.rewind.going .rwIcon{animation:spinback 1.2s linear infinite}}
+@keyframes spinback{to{transform:rotate(-360deg)}}
 @keyframes shake{25%{transform:translate(-6px,3px) rotate(-1deg)}75%{transform:translate(6px,-3px) rotate(1deg)}}
 @keyframes pop{from{transform:translateY(24px);opacity:0}}

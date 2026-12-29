@@ -42,6 +42,17 @@ def check(what, ok, detail=""):
     print("%-62s %s %s" % (what, "PASS" if ok else "FAIL", detail))
 
 
+def picture(page, name, part=None):
+    """A real screen for the public page's "What a party looks like" (web.PICTURES), with made-up guests."""
+    try:
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pics")
+        os.makedirs(folder, exist_ok=True)
+        (page.locator(part) if part else page).screenshot(path=os.path.join(folder, name + ".tmp.jpg"), type="jpeg", quality=82)
+        os.replace(os.path.join(folder, name + ".tmp.jpg"), os.path.join(folder, name))
+    except Exception as e:
+        print("   (no picture %s: %s)" % (name, repr(e)[:80]))
+
+
 def asked_at():
     """When the AI was last asked and said no. If this does not move, the AI was not asked."""
     return os.path.getmtime(decorators.REST) if os.path.exists(decorators.REST) else 0
@@ -55,6 +66,22 @@ def main():
         if not turn.locked() and not turn.load_state().get("party"):
             break
         time.sleep(2)
+    # The rewind panel's facts, on made-up events: shown while the Tree goes back (never past 90 s), then for a
+    # short while after (the next hits do not hide it), with the fingerprint; nothing long after.
+    now = time.time()
+    burst = lambda **k: dict({"ok": False, "round": 1, "hit": 3, "checkpoint": "v7"}, **k)
+    going = room.rewind_of([burst(rewinding=True, rewind_from=now - 5)])
+    stale = room.rewind_of([burst(rewinding=True, rewind_from=now - room.REWIND_LONGEST - 5)])
+    done = room.rewind_of([burst(rewind_from=now - 8, restore_s=3.1, restored=True, fingerprint="02d78df0abcdef12", undid=40)])
+    old = room.rewind_of([burst(rewind_from=now - 8 - room.REWIND_SHOWN - 5, restore_s=3.1, restored=True)])
+    after = room.rewind_of([burst(rewind_from=now - 8, restore_s=3.1, restored=True), {"ok": True, "round": 2, "hit": 1}])
+    plain = room.rewind_of([burst()])                  # a burst from before the panel was built: nothing to show
+    check("the rewind panel's facts come only from the score, and only for a while",
+          going and going["rewinding"] and 4 <= going["since"] <= 6 and going["checkpoint"] == "v7" and stale is None
+          and done and not done["rewinding"] and done["fingerprint"].startswith("02d78df0") and done["undid"] == 40
+          and old is None and after and after["restored"] and plain is None,
+          json.dumps([going, stale, done, old, plain])[:160])
+
     before = asked_at()
     check("a made-up idea is refused", call("/api/hit", {"idea": "<script>alert(1)</script>"})[0] == 409)
     check("typed words are refused: only the house's own ideas", call("/api/hit", {"idea": "a snowman wearing sunglasses"})[0] == 409)
@@ -94,9 +121,22 @@ def main():
         if burst:
             check("the burst card shows the photo and the rewind", "went back in time" in text and "they match" in text and page.locator("#vLast img").count() == 1,
                   text[:60].replace("\n", " "))
+            shown = page.locator(".stage .rewind").count() and page.locator(".stage .rewind").is_visible()
+            panel = page.inner_text(".stage .rewind") if shown else ""
+            log = page.evaluate("rwLog")
+            check("while the Tree went back, the page said so, with a running clock", "going" in log, log)
+            proof = (turn.load_state().get("base_hash") or "?")[:8]
+            check("then the rewind panel says how it went, with this rewind's fingerprint", "back" in log and "Back in" in panel
+                  and "fingerprint %s matches" % proof in " ".join(panel.split()), "%s / %s" % (log, panel[:90].replace("\n", " ")))
+            if "Back in" in panel:
+                picture(page, "rewind.jpg", ".playrow .stage")
+            page.wait_for_function("document.querySelector('.stage .rewind').hidden", timeout=12000)
             s = turn.load_state()
             check("the tree is proven clean again", turn.tree_hash() == s["base_hash"] and s["hits"] == 0, "rewound in %s s" % s.get("last_restore_s"))
             last = [e for e in s["events"] if e.get("player") == "A visitor" and not e["ok"]][-1]
+            left = turn.attic_count()
+            check("the hits left files in the attic, outside the page, and the rewind took them away too",
+                  last.get("undid", 0) >= turn.SCRAPS and left == 0, "%s files before, %s after" % (last.get("undid"), left))
             keep = last.get("keep", "")
             if last.get("survived"):
                 try:

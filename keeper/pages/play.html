@@ -46,39 +46,39 @@ button.quiet.wide{font-family:inherit;font-size:17px;min-height:52px}
   </div>
   <div class="field"><label for="code">Room code</label><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters"></div>
   <div class="field"><label for="name">Your first name</label><input id="name" maxlength="16" autocomplete="off"></div>
-  <div class="field"><label for="who">Who are you to them?</label><input id="who" placeholder="Granddaughter, neighbour..." maxlength="24" autocomplete="off"></div>
+  <div class="field"><label for="who">Who are you to the host?</label><input id="who" placeholder="Granddaughter, neighbour..." maxlength="24" autocomplete="off"></div>
   <div class="field"><label for="city">Your city, if you like</label><input id="city" placeholder="For the party map" maxlength="30" autocomplete="off"></div>
-  <small>First name and city only. Never your address. The party's guest book remembers you for next time. Your name is shown only to the people in the room, and the big screen may say your name, your city and your wish out loud, now and when you come back (Deepgram makes the voice). What you ask for goes on the party page, which anyone can watch.</small>
+  <small>First name and city only. Never your address. The party's guest book remembers you for next time. Your name is shown only to the people in the room, and the big screen may say your name, who you are to the host, your city and your wish out loud, now and when you come back (Deepgram makes the voice). What you ask for goes on the party page, which anyone can watch.</small>
   <button id="join" class="wide">Join the party</button>
-  <p class="err" id="doorErr"></p>
+  <p class="err" id="doorErr" role="alert"></p>
   <p class="muted">Take turns telling the AI one thing to add. Nobody knows how much the page can take. Whoever makes it burst wins the round.</p>
 </section>
 
 <section id="game" hidden>
   <div id="sub"></div>
-  <div class="card" id="statusBox"><h1 class="big" id="status">...</h1><p id="statusHelp" hidden></p></div>
+  <div class="card" id="statusBox" role="status" aria-live="polite"><h1 class="big" id="status">...</h1><p id="statusHelp" hidden></p></div>
+  <div id="peekBox"></div>
+  <button class="quiet" id="peek" type="button">Hide the live page</button>
 
   <div id="wishBox" hidden>
     <label for="wish">Your wish</label>
     <textarea id="wish" maxlength="200" placeholder="A disco ball, a marching band, falling snow..."></textarea>
     <button class="quiet wide" id="talk" type="button" hidden>🎤 Say it instead of typing</button>
     <small id="talkNote" hidden>Tap, say your wish, tap again. Your voice goes to Deepgram to become words, and you check them before sending. Burst keeps no recording.</small>
-    <div class="ideas" id="ideas"><button class="quiet" type="button">balloons</button><button class="quiet" type="button">a dancing cat</button><button class="quiet" type="button">fireworks</button></div>
+    <div class="ideas" id="ideas"></div>
     <button id="hit" class="go wide">Send my wish</button>
     <button class="quiet wide" id="ask">Ask the memory first</button>
     <p id="hintOut"><small></small></p>
-    <p class="err" id="wishErr"></p>
+    <p class="err" id="wishErr" role="alert"></p>
   </div>
 
-  <div class="card" id="lastBox" hidden></div>
+  <div class="card" id="lastBox" role="status" aria-live="polite" hidden></div>
 
   <div class="card">
     <ul class="players" id="players"></ul>
     <small id="roomInfo"></small>
   </div>
 
-  <button class="quiet wide" id="peek">See the live page</button>
-  <div id="peekBox"></div>
 </section>
 
 </main>
@@ -87,7 +87,7 @@ button.quiet.wide{font-family:inherit;font-size:17px;min-height:52px}
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let token = localStorage.getItem('burst_token');
-let lastSeen = 0, peeking = false, seenOnce = false, wasMyTurn = false, building = false, stuck = false;
+let lastSeen = 0, peeking = localStorage.getItem('burst_peek') !== '0', seenOnce = false, wasMyTurn = false, building = false, stuck = false;
 soundButton($('mute'));
 // An invite link or a scanned code carries the room code after the #. Then only a name is needed.
 const invited = (location.hash.slice(1).match(/^[A-Za-z]{4}$/) || [''])[0].toUpperCase();
@@ -95,6 +95,27 @@ if (invited) { $('code').value = invited; $('name').focus(); }
 // The check judges the page on a 1280 by 720 screen. Show exactly that picture, shrunk to fit.
 function fitStages() { document.querySelectorAll('.stage').forEach(s => { const f = s.querySelector('iframe'); if (f) f.style.transform = 'scale(' + s.clientWidth / 1280 + ')'; }); }
 addEventListener('resize', fitStages);
+
+// Writes into the page only when the words changed: a screen reader reads out every change, and the screen
+// is drawn again every 2 seconds.
+function put(el, html) { if (el._was !== html) { el._was = html; el.innerHTML = html; } }
+
+// Keeps the phone's screen on while the guest is in a room. A phone that locks stops asking the Keeper, and the
+// room then skips it. Phones that do not allow it simply lock as before.
+let wake = null, wanting = false, wakeAt = 0;
+async function stayAwake() {
+  if (!token || wake || wanting || !navigator.wakeLock || document.visibilityState !== 'visible' || Date.now() - wakeAt < 30000) return;
+  wanting = true; wakeAt = Date.now();
+  try {
+    wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; });
+    if (!token) letSleep();                         // the room closed while the phone was asking
+  }
+  catch (e) { wake = null; }
+  finally { wanting = false; }
+}
+// Out of the room: the phone may sleep again, and the tab stops saying it is your turn.
+function letSleep() { if (wake) { const w = wake; wake = null; w.release().catch(() => {}); } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { wakeAt = 0; stayAwake(); if (token) tick(); } });
 
 async function call(path, body) {
   const opt = {headers: {'X-Burst-Token': token || ''}};
@@ -108,7 +129,7 @@ $('join').onclick = async () => {
   try {
     const r = await call('/api/join', {code: $('code').value, name: $('name').value, city: $('city').value, who: $('who').value});
     if (!r.ok) { $('doorErr').textContent = r.data.error || 'That did not work.'; return; }
-    token = r.data.token; localStorage.setItem('burst_token', token); await tick();
+    token = r.data.token; localStorage.setItem('burst_token', token); stayAwake(); await tick();
   } catch (e) { $('doorErr').textContent = 'No connection. Try again.'; }
   finally { $('join').disabled = false; }
 };
@@ -129,7 +150,7 @@ $('ask').onclick = async () => {
   if (!r.ok) { $('wishErr').textContent = r.data.error || 'That did not work.'; return; }
   const m = r.data, out = $('hintOut').firstChild;
   if (!m.seen) { out.textContent = 'The memory has nothing like that. You are the first.'; return; }
-  out.textContent = 'The ' + m.seen + ' closest things it remembers: ' + m.burst + ' burst the tree, ' + (m.seen - m.burst) +
+  out.textContent = 'The ' + m.seen + ' closest things it remembers: ' + m.burst + ' burst the page, ' + (m.seen - m.burst) +
     ' held. Closest: ' + m.like.map(x => x.name + ' (' + x.outcome + ')').join(', ') + '.';
 };
 
@@ -195,9 +216,23 @@ $('talk').onclick = async () => {
     rec.start();
   } catch (e) { letGo(stream); rec = null; talkLabel(); $('wishErr').textContent = 'This phone cannot record here. You can type your wish instead.'; return; }
   talkLabel();
-  recTimer = setTimeout(() => { if (rec && rec.state === 'recording') rec.stop(); }, 8000);
+  // 8 seconds at most. A phone that records richer sound than asked (some iPhones) stops sooner, so the
+  // recording stays under the Keeper's size limit (160 KB) instead of being refused.
+  const bps = Math.max(32000, Number(rec && rec.audioBitsPerSecond) || 32000);
+  recTimer = setTimeout(() => { if (rec && rec.state === 'recording') rec.stop(); }, Math.max(3, Math.min(8, Math.floor(150 * 1024 * 8 / bps))) * 1000);
 };
+// A new hand of ideas on every turn: a safe tap for anyone who does not want to type or speak.
 // An idea button puts its words in the wish box. The player can still change them.
+const IDEAS = ['a huge cake', 'balloons floating up', 'fireworks', 'falling snow', 'a dancing cat', 'a parade of penguins',
+  'a giant disco ball', 'twinkling fairy lights', 'a pile of presents', 'dancing gingerbread', 'a marching band', 'a confetti cannon',
+  'butterflies flying everywhere', 'stars everywhere', 'a giant snowman', 'reindeer running', 'bouncing baubles', 'a rainbow of hearts',
+  'rockets racing', 'lanterns rising', 'a shower of candy'];
+function deal() {
+  const pool = IDEAS.slice(2), hand = IDEAS.slice(0, 2).filter(() => Math.random() < 0.5);   // a party's favourites now and then
+  while (hand.length < 5 && pool.length) hand.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+  $('ideas').innerHTML = hand.map(i => '<button class="quiet" type="button">' + esc(i) + '</button>').join('');
+}
+deal();
 $('ideas').onclick = e => { const b = e.target.closest('button'); if (b) { $('wish').value = b.textContent; $('wish').focus(); } };
 // One row in the list of players: a coloured dot with their first letter, who they are, and a short note.
 const DOTS = ['#FFD23F', '#6FE3BC', '#FF7A6B', '#9CC3FF'];
@@ -210,7 +245,7 @@ function playerRow(p, i, you) {
     '</span><span class="who"><b>' + esc(p.name) + (p.name === you ? ' (you)' : '') + '</b>' + (about ? '<span>' + about + '</span>' : '') + '</span><span class="note">' + note + '</span></li>';
 }
 
-$('peek').onclick = () => { peeking = !peeking; drawPeek(true); };
+$('peek').onclick = () => { peeking = !peeking; localStorage.setItem('burst_peek', peeking ? '1' : '0'); drawPeek(true); };
 function drawPeek(force) {
   $('peek').textContent = peeking ? 'Hide the live page' : 'See the live page';
   if (!peeking) { $('peekBox').innerHTML = ''; return; }
@@ -232,20 +267,22 @@ function drawLast(l) {
   if (!l) { box.hidden = true; return; }
   box.hidden = false;
   box.className = 'card' + (l.kind === 'burst' ? ' burst' : '');
+  let html;
   // When the AI cannot be reached, the house builds the wish from its own party box. The screen says so.
   const maker = l.house ? 'The house' : 'The AI';
   const houseLine = l.house ? '<p><small>The AI is resting, so the house built this from its party box.</small></p>' : '';
   if (l.kind === 'burst')
-    box.innerHTML = '<div class="big">BURST! ' + esc(l.player) + ' wins the round!</div>' +
+    html = '<div class="big">BURST! ' + esc(l.player) + ' wins the round!</div>' +
       '<p>' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. ' + maker + ' built “' + esc(l.name) + '” and ' + esc(l.reason) +
       '. It had survived ' + esc(l.survived) + ' hits.</p>' +
       (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page when it burst" onerror="this.remove()">' : '') +
-      '<p><small>' + (l.restored === false ? 'The rewind did not work this time. The next turn tries again.' : 'The whole computer went back in time in ' + esc(l.restore_s) + ' s. A fresh page is up.') + '</small></p>' + (/^r\d{3,6}$/.test(l.keep || '') ? '<p><a href="/keep/' + l.keep + '" target="_blank" rel="noopener" style="color:inherit;font-weight:800">Keep the page you built together</a></p>' : '') + houseLine + memoryLine(l.memory);
+      '<p><small>' + (l.restored === false ? 'The rewind did not work this time. The next turn tries again.' : 'The whole computer went back in time in ' + esc(l.restore_s) + ' s' + (l.undid ? ', with the ' + esc(l.undid) + ' files the party left in the attic' : '') + '. A fresh page is up.') + '</small></p>' + (/^r\d{3,6}$/.test(l.keep || '') ? '<p><a href="/keep/' + l.keep + '" target="_blank" rel="noopener" style="color:inherit;font-weight:800">Keep the page you built together</a></p>' : '') + houseLine + memoryLine(l.memory);
   else if (l.kind === 'hit')
-    box.innerHTML = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) +
+    html = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) +
       '”. ' + maker + ' built “' + esc(l.name) + '”.' + houseLine + memoryLine(l.memory);
   else
-    box.innerHTML = '<b>No hit.</b> ' + esc(l.why) + ' (' + esc(l.player) + ': “' + esc(l.wish) + '”)';
+    html = '<b>No hit.</b> ' + esc(l.why) + ' (' + esc(l.player) + ': “' + esc(l.wish) + '”)';
+  put(box, html);
 }
 
 function draw(v) {
@@ -254,15 +291,17 @@ function draw(v) {
   building = v.status === 'working'; stuck = !!v.stuck;
   let status;
   $('sub').innerHTML = esc((v.picture || '') + ' ' + (v.sign || '')) + '<span>Round ' + esc(v.round) + ' · ' + esc(v.hits) + ' hit' + (v.hits === 1 ? '' : 's') + ' so far</span>';
-  if (v.status === 'working' && v.building)
+  if (v.rewind && v.rewind.rewinding) status = '⏪ BURST! The whole page is going back in time...';
+  else if (v.status === 'working' && v.building)
     status = (v.ai_resting ? 'The house' : 'The AI') + ' is building ' + (v.building.player === v.you ? 'your' : v.building.player + '’s') + ' wish: “' + v.building.wish + '”';
   else if (v.your_turn) status = 'Your turn, ' + v.you + '!';
   else if (v.turn_name) status = v.turn_name + ' is choosing...';
   else status = 'Waiting for players...';
-  $('status').textContent = status;
+  if ($('status').textContent !== status) $('status').textContent = status;
   const mine = !!(v.your_turn && v.status === 'idle');
   if (mine) onMyTurn = true; else turnEnds();              // the turn passed: stop listening, send nothing
-  $('statusHelp').textContent = v.ai_resting ? 'Ask for anything. The AI is resting, so the house builds it from its party box.' : 'Ask for anything. The AI builds it on the page.';
+  const help = v.ai_resting ? 'Ask for anything. The AI is resting, so the house builds it from its party box.' : 'Ask for anything. The AI builds it on the page.';
+  if ($('statusHelp').textContent !== help) $('statusHelp').textContent = help;
   $('wishBox').hidden = !mine; $('statusHelp').hidden = !mine; $('statusBox').classList.toggle('mine', mine);
   const talk = mine && canRecord && !!v.ear;
   $('talk').hidden = !talk && !rec && !hearing; $('talkNote').hidden = $('talk').hidden;
@@ -275,9 +314,15 @@ function draw(v) {
     if (seenOnce) sound(v.last.kind === 'burst' ? 'burst' : v.last.kind === 'hit' ? 'hit' : 'miss');   // not for an old result on a fresh page
   } else if (peeking && wasStuck && !stuck && !building) drawPeek(true);
   const myTurn = !!(v.your_turn && v.status === 'idle');
-  if (myTurn && !wasMyTurn && seenOnce) sound('turn');      // a knock, for a friend who looked away
+  if (myTurn && !wasMyTurn) deal();                        // a new hand of ideas for every turn
+  if (myTurn && !wasMyTurn && seenOnce) {                  // a knock and a buzz, for a friend who looked away
+    sound('turn');
+    try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) { /* this phone cannot buzz */ }
+  }
+  document.title = myTurn ? 'Your turn! · Burst' : 'Burst: join the party';
+  stayAwake();
   wasMyTurn = myTurn; seenOnce = true;
-  if (peeking) drawPeek();
+  drawPeek();
 }
 
 // Polls can come back out of order on a slow phone: only an answer newer than the last one drawn is drawn,
@@ -290,7 +335,7 @@ async function tick() {
     const r = await call('/api/room');
     if (no < drawnNo) return;
     drawnNo = no;
-    if (r.status === 401) { turnEnds(); token = null; localStorage.removeItem('burst_token'); $('door').hidden = false; $('game').hidden = true;
+    if (r.status === 401) { turnEnds(); token = null; localStorage.removeItem('burst_token'); letSleep(); document.title = 'Burst: join the party'; $('door').hidden = false; $('game').hidden = true;
                             $('doorErr').textContent = seenOnce ? 'That room has closed. Ask your host for a new code.' : '';
                             if (seenOnce) $('code').value = ''; seenOnce = false; return; }
     if (r.ok) draw(r.data);

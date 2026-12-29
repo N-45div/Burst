@@ -77,9 +77,9 @@ def main():
 
     # ---- part 2: a whole real round ----------------------------------------
     players = {"Ada": ada["token"], "Ben": ben["token"]}
-    # The second Ada never looks at her phone again. After 15 seconds the room stops waiting for her.
+    # The second Ada never looks at her phone again. After 45 seconds the room stops waiting for her.
     gone = False
-    for _ in range(12):
+    for _ in range(32):
         v = call("/api/room", token=ada["token"])[1]
         call("/api/room", token=ben["token"])
         gone = any(p["name"] == "Ada 2" and not p["here"] for p in v.get("players", []))

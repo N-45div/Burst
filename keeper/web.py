@@ -17,15 +17,18 @@ import json
 import os
 import re
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import decorators
 import guests
 import housekit
 import memory
 import room
+import samples
 import signin
 import visitors
 import voice
@@ -36,6 +39,12 @@ STATE = os.path.join(DATA, "state.json")
 SHOTS = os.path.join(DATA, "shots")
 KEEPS = os.path.join(DATA, "keeps")
 PAGES = os.path.join(HERE, "pages")
+PICS = os.path.join(DATA, "pics")      # pictures the Keeper's own tests take of real screens, with made-up guests
+# The pictures on the public page, what each one shows, and whose work it is.
+PICTURES = [("party-voice.jpg", "Deepgram", "The big screen greets each guest out loud, says each wish and how it ended, with a big caption for anyone who cannot hear it."),
+            ("phone-mic.jpg", "Deepgram", "On their turn, a guest who finds a phone keyboard hard can say the wish. The words come back to check before sending."),
+            ("book-meaning.jpg", "Pinecone", "The guest book remembers who came and what they brought. The host asks it in plain words, and Pinecone finds the answer by meaning."),
+            ("rewind.jpg", "Fly.io Sprites", "After a burst, the Tree Sprite goes back to its checkpoint in seconds, and its files are checked against the clean copy.")]
 TREE_URL = os.environ.get("BURST_TREE_URL", "http://http--burst-tree.sprite.internal/")
 
 CSS = """
@@ -60,6 +69,14 @@ main h2{margin-top:28px;font-size:28px} main h2:first-child{margin-top:0}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse;font-size:15px} td,th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left}
 th{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.08em}
+.how{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin:0 0 16px}
+.how b{color:var(--sun)}
+.party{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.party figure{margin:0;background:var(--panel);border-radius:22px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.party img{width:100%;display:block;border-radius:14px;background:var(--ground);max-height:560px;object-fit:contain}
+.party figure.wide{grid-column:1/-1} .party figure.wide img{max-height:none}
+.party figcaption{font-size:15px;line-height:1.4;padding:0 4px 4px} .party figcaption b{display:block;color:var(--sun);font-size:13px;letter-spacing:.08em;text-transform:uppercase}
+#hearRow{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:14px 0 4px} #heard{font-size:20px;font-weight:800;color:var(--sun)}
 .ok{color:var(--mint)} td.burst{background:none;color:var(--coral);font-weight:800;animation:none} footer{padding:28px 20px;text-align:center;color:var(--muted);font-size:14px}
 """
 
@@ -76,7 +93,8 @@ def rewind_note(x):
         return "The whole computer is going back in time right now."
     if x.get("restored") is False:
         return "The rewind did not work this time. " + html.escape(x.get("note", ""))
-    return "The whole computer went back in time in %s s." % x.get("restore_s", "?")
+    mess = (" It also took away the %d files the party had left in the attic, outside the page." % x["undid"]) if x.get("undid") else ""
+    return "The whole computer went back in time in %s s.%s" % (x.get("restore_s", "?"), mess)
 
 
 def memory_note(x):
@@ -117,7 +135,24 @@ def asker(x):
     return "a visitor" if x.get("player") == "A visitor" else "a guest"
 
 
-def page():
+def party_part():
+    """What a party looks like, for a visitor or a judge who only opens this page: real screens (taken by the
+    Keeper's own tests, with made-up guests), whose work each part is, and the voice, as samples made once."""
+    # The big screen gets a whole row, so its words can be read; the phone and the rest share the next ones.
+    figs = "".join('<figure%s><img loading="lazy" src="/pics/%s?v=%d" alt="%s"><figcaption><b>%s</b>%s</figcaption></figure>'
+                   % (' class="wide"' if name == "party-voice.jpg" else "", name, int(os.path.getmtime(os.path.join(PICS, name))),
+                      html.escape(words), who, html.escape(words))
+                   for name, who, words in PICTURES if os.path.isfile(os.path.join(PICS, name)))
+    figs += ('<figure><figcaption><b>WorkOS</b>Only the host signs in, with WorkOS, to run the party and keep the guest book. '
+             'Guests never make an account: a room code and a first name are enough.</figcaption></figure>')
+    hear = ('<div id="hearRow"><button class="quiet" id="hear" type="button">🔊 Hear the big screen</button><span id="heard" aria-live="polite"></span></div>'
+            if samples.ready() else "")
+    return ('<h2>What a party looks like</h2><div class="party">%s</div>%s'
+            '<p><small>The pictures are real screens, taken by the Keeper\'s own tests with made-up guests.%s</small></p>'
+            % (figs, hear, " The voice samples were made once, so playing them costs nothing." if hear else ""))
+
+
+def page(host=""):
     s = load_state()
     e = html.escape
     events = s["events"]
@@ -151,15 +186,36 @@ def page():
            (keep_link(x, "the page as it was") if x.get("kind") == "note" else "") or e(result(x)[1]))
         for x in events[::-1][:40])
 
-    house = bool(events) and bool(events[-1].get("fallback") or events[-1].get("by") == "the house")
-    note = "Right now the decorations come from the house's own party box, because the AI cannot be reached." if house else ""
+    # Who built today's turns, said plainly: the AI, or the house from its own party box.
+    day = time.strftime("%Y-%m-%d", time.gmtime())
+    turns = [x for x in events if x.get("kind") != "note" and str(x.get("t", "")).startswith(day)]
+    by_ai = sum(1 for x in turns if x.get("ai"))
+    why = decorators.resting()
+    if why:
+        note = "The AI is resting right now (%s), so the house builds every turn from its own party box." % why
+    elif turns:
+        # The score keeps the newest 400 turns: on a very busy day, say "the last N" and not "today".
+        when = ("Of the last %d turns, the AI built %d." % (len(turns), by_ai) if len(events) >= 400 and str(events[0].get("t", "")).startswith(day)
+                else "Today the AI built %d of the %d turns." % (by_ai, len(turns)))
+        note = when + " Visitors' hits, and the lone turns between the AI's hourly ones, come from the house's own party box."
+    else:
+        note = ""
+
+    # A card for links to this page in a post, as a full address: the party screen with made-up guests. Never a
+    # burst photo: a chat app keeps its own copy, and a party's photo must go when the host wipes the book.
+    site = "https://" + host if re.fullmatch(r"[A-Za-z0-9.-]{1,200}", host or "") else ""
+    pic = next((name for name, _, _ in PICTURES if os.path.isfile(os.path.join(PICS, name))), "")
+    card = ('<meta property="og:title" content="Burst"><meta property="og:description" content="%s">' % e(PITCH)) + (
+        '<meta property="og:image" content="%s/pics/%s?v=%d">' % (site, pic, int(os.path.getmtime(os.path.join(PICS, pic))))
+        if site and pic else "")
 
     return """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Burst</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Burst</title>""" + card + """
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link href="/look.css" rel="stylesheet"><style>%s</style></head><body>
 <header><a class="brand" href="/">Burst</a>
-<p class="pitch">Every turn adds <b>one more decoration</b> to a live web page. Nothing is ever removed.
+<p class="pitch"><b>Friends in different places decorate one page together, to celebrate anything.</b>
+An AI agent on a Fly.io Sprite writes the code for each wish. Every turn adds <b>one more decoration</b>; nothing is ever removed.
 When the page finally breaks, it bursts and <b>the whole computer goes back in time</b>.</p></header>
 <main>
 <h2>The page, live</h2>
@@ -181,20 +237,38 @@ When the page finally breaks, it bursts and <b>the whole computer goes back in t
 <div class="stat"><b id="sBursts">%d</b><span>bursts</span></div>
 <div class="stat"><b id="sRewind">%s</b><span>last rewind</span></div>
 </div>
+<p class="card how"><b>Two Fly.io Sprites.</b><span>The Tree: the page the AI writes on, with no keys and no way out to the internet.</span>
+<span>The Keeper: the agent, this page and three Sprites connectors (Ollama, Pinecone, Deepgram), with no keys either.</span>
+<span>%d bursts so far. A rewind only counts when the Tree's files match the clean copy.</span></p>
 <p>Playing with friends? <a href="/play">Join a room</a> with the code from your host.</p>
+%s
 <h2>The album of bursts</h2><div class="album" id="album">%s</div>
 <h2>Every hit</h2>
 <div class="scroll"><table id="rows"><tr><th>When (UTC)</th><th>Round</th><th>Hit</th><th>Decoration</th><th>By</th><th>Result</th></tr>%s</table></div>
 </main>
-<footer>%s Two Fly.io Sprites. One gets wrecked, one keeps the score. Nothing on this page calls a model.</footer>
+<footer>%s Two Fly.io Sprites. One gets wrecked, one keeps the score. Nothing on this page calls a model or Deepgram.</footer>
+<script src="/rewind.js"></script>
 <script>%s</script>
-</body></html>""" % (CSS, s["round"], s["hits"], s["record"], s["bursts"], e(restore), cards, rows, note,
-                     SHOW_JS.replace("__IDEAS__", json.dumps(housekit.IDEAS)))
+</body></html>""" % (CSS, s["round"], s["hits"], s["record"], s["bursts"], e(restore), s["bursts"], party_part(), cards, rows, e(note),
+                     SHOW_JS.replace("__IDEAS__", json.dumps(housekit.IDEAS)).replace("__SAID__", json.dumps(samples.LINES)))
 
+
+PITCH = ("Friends in different places decorate one page together. An AI agent on a Fly.io Sprite writes the code; "
+         "when the page breaks, the whole computer goes back in time.")
 
 SHOW_JS = r"""
 const IDEAS = __IDEAS__;
 const $ = id => document.getElementById(id);
+// The voice samples: three lines made once with Deepgram (made-up guests). Pressing play costs nothing.
+const SAID = __SAID__;
+if ($('hear')) $('hear').onclick = async () => {
+  $('hear').disabled = true;
+  for (let n = 0; n < SAID.length; n++) {
+    $('heard').textContent = '“' + SAID[n] + '”';
+    await new Promise(done => { const a = new Audio('/samples/' + (n + 1) + '.mp3'); a.onended = done; a.onerror = done; a.play().catch(done); });
+  }
+  $('hear').disabled = false;
+};
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // The check judges the page on a 1280 by 720 screen. Show exactly that picture, shrunk to fit.
 function fit() { document.querySelectorAll('.stage').forEach(s => { const f = s.querySelector('iframe'); if (f) f.style.transform = 'scale(' + s.clientWidth / 1280 + ')'; }); }
@@ -223,7 +297,8 @@ function drawLast(l) {
     box.innerHTML = '<div class="big">BURST!</div><p>“' + esc(l.name) + '” was one too many: ' + esc(l.reason) + '. The page had survived ' + esc(l.survived) + ' hits.</p>' +
       (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page at the moment it burst" onerror="this.remove()">' : '') +
       '<p><small>' + (l.restored === false ? 'The rewind did not work this time. The next turn tries again.'
-        : 'The whole computer went back in time in ' + esc(l.restore_s) + ' s. Its files were compared with the clean copy: they match.') + '</small></p>' +
+        : 'The whole computer went back in time in ' + esc(l.restore_s) + ' s.' + (l.undid ? ' The ' + esc(l.undid) + ' files the party left in the attic, outside the page, are gone too.' : '') +
+          ' Its files were compared with the clean copy: they match.') + '</small></p>' +
       (/^r\d{3,6}$/.test(l.keep || '') ? '<p><a href="/keep/' + l.keep + '" target="_blank" rel="noopener" style="color:inherit;font-weight:800">See the last page that survived</a></p>' : '');
   } else {
     box.className = '';
@@ -243,6 +318,7 @@ async function tick() {
   try { v = await (await fetch('/api/show')).json(); } catch (e) { return; }
   $('sRound').textContent = v.round; $('sHits').textContent = v.hits; $('sRecord').textContent = v.record; $('sBursts').textContent = v.bursts;
   $('sRewind').textContent = v.last_restore_s ? Number(v.last_restore_s).toFixed(1) + ' s' : 'none yet';
+  drawRewind(document.querySelector('.stage'), v.rewind);
   if (v.last && v.last.t !== lastT) {
     lastT = v.last.t;
     if (seenOnce || Date.now() / 1000 - v.last.t < 120) drawLast(v.last);     // not a stranger's result from hours ago
@@ -371,12 +447,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
         if path == "/":
-            return self.send(200, page().encode(), "text/html; charset=utf-8")
+            return self.send(200, page(self.headers.get("Host") or "").encode(), "text/html; charset=utf-8")
         if path in ("/play", "/host"):
             return self.send(200, open(os.path.join(PAGES, path[1:] + ".html"), "rb").read(), "text/html; charset=utf-8")
         if path == "/look.css":
             return self.send(200, open(os.path.join(PAGES, "look.css"), "rb").read(), "text/css; charset=utf-8")
-        if path in ("/qr.js", "/sound.js"):
+        if path in ("/qr.js", "/sound.js", "/rewind.js"):
             return self.send(200, open(os.path.join(PAGES, path[1:]), "rb").read(), "text/javascript; charset=utf-8")
         if path.startswith("/tree/"):
             return self.send(*tree_page(path[6:]), sandbox=True)
@@ -414,6 +490,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.go("/host", [signin.set_cookie(token), signin.flow_cookie("")])
             except signin.No as no:
                 return self.send(403, signin_page(str(no)).encode(), "text/html; charset=utf-8")
+        if path.startswith("/pics/") and path[6:] in [name for name, _, _ in PICTURES]:
+            full = os.path.join(PICS, path[6:])
+            if os.path.isfile(full):
+                return self.send(200, open(full, "rb").read(), "image/jpeg")
+        if path in ("/samples/%d.mp3" % n for n in range(1, len(samples.LINES) + 1)):
+            full = os.path.join(samples.FOLDER, path[9:])
+            if os.path.isfile(full):
+                return self.send(200, open(full, "rb").read(), "audio/mpeg")
         if path == "/api/show":
             return self.json(200, visitors.view())
         if path == "/state.json":

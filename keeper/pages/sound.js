@@ -20,10 +20,27 @@ function wakeSound() {
 }
 addEventListener('pointerdown', wakeSound);
 addEventListener('keydown', wakeSound);
+addEventListener('pointerup', wakeSound);             // some phones let the page make sound only when the finger lifts
+addEventListener('touchend', wakeSound);
 
+// asleep: the button said "Tap for sound" when the press on it began. The page wakes the sound a moment later,
+// before the click arrives, so the click must go by how things were when the finger went down (or the key, not
+// its repeats). A click with no press first (a screen reader, voice control) goes by how things are now.
+let asleep = null;
+function asleepNow() { return !(audio && audio.state === 'running'); }
 function soundButton(button) {
   muteButton = button;
+  button.addEventListener('pointerdown', () => { asleep = asleepNow(); });       // before the page's own listener
+  button.addEventListener('keydown', e => { if (!e.repeat) asleep = asleepNow(); });
   button.onclick = () => {
+    const wasAsleep = asleep === null ? asleepNow() : asleep;
+    asleep = null;
+    // The button said "Tap for sound": this press turns the sound on. It never turns it off.
+    if (!muted && wasAsleep) {
+      wakeSound();
+      try { audio.resume().then(() => { soundLabel(); sound('hit'); }); } catch (e) { /* no sound here: the game still works */ }
+      return;
+    }
     muted = !muted;
     localStorage.setItem('burst_mute', muted ? '1' : '0');
     if (muted) hush();

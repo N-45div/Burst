@@ -47,7 +47,7 @@
 #bookBox h2{display:flex;align-items:center;gap:10px}
 #answers p{margin:10px 0 0;font-size:17px}
 /* What the voice just said, written out: for anyone who cannot hear it. Big enough to read from a chair. */
-#said{margin:4px 0 0;font-size:clamp(20px,2vw,28px);font-weight:800;color:var(--sun);line-height:1.3}
+#said{margin:4px 0 0;font-size:clamp(24px,2.6vw,52px);font-weight:800;color:var(--sun);line-height:1.25}
 #recapBox p{font-size:clamp(18px,1.8vw,24px);line-height:1.45;margin:8px 0 0}
 </style>
 </head>
@@ -74,7 +74,7 @@
 <div class="right">
   <section class="card" id="closed" hidden>
     <div class="big">No party yet</div>
-    <p class="muted">Opening a room puts up a fresh page and gives you a code for your friends. While a room is open, the AI stops playing alone.</p>
+    <p class="muted">Opening a room puts up a fresh page and gives you a code for your friends. While a room is open, the page stops playing alone.</p>
     <label for="sign">What are we celebrating?</label>
     <input id="sign" maxlength="28" placeholder="Happy Birthday Maya" autocomplete="off">
     <div class="label" style="margin-top:14px">Pick a picture</div>
@@ -115,6 +115,7 @@
 </div>
 <script src="/qr.js"></script>
 <script src="/sound.js"></script>
+<script src="/rewind.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -141,6 +142,18 @@ $('copy').onclick = async () => {
 function fitStages() { document.querySelectorAll('.stage').forEach(s => { const f = s.querySelector('iframe'); if (f) f.style.transform = 'scale(' + s.clientWidth / 1280 + ')'; }); }
 addEventListener('resize', fitStages);
 fitStages();
+
+// Keeps the TV or laptop screen on while a room is open, so the party screen never goes dark mid-party.
+let wake = null, wanting = false, wakeAt = 0;
+async function stayAwake() {
+  if (wake || wanting || !navigator.wakeLock || document.visibilityState !== 'visible' || Date.now() - wakeAt < 30000) return;
+  wanting = true; wakeAt = Date.now();
+  try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+  catch (e) { wake = null; }
+  finally { wanting = false; }
+}
+function letSleep() { if (wake) { const w = wake; wake = null; w.release().catch(() => {}); } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wakeAt = 0; });
 
 async function call(path, post) {
   const r = await fetch(path, {method: post ? 'POST' : 'GET', headers: {'X-Burst-Host': key, 'Content-Type': 'application/json'},
@@ -324,7 +337,7 @@ function drawLast(l) {
     box.innerHTML = '<div class="big">BURST! ' + esc(l.player) + ' wins the round!</div><p>' + esc(l.player) + ' asked for “' + esc(l.wish) +
       '”. ' + maker + ' built “' + esc(l.name) + '” and ' + esc(l.reason) + '. It had survived ' + esc(l.survived) + ' hits.</p>' +
       (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page when it burst" onerror="this.remove()">' : '') +
-      '<p><small>' + (l.restored === false ? 'The rewind did not work this time. The next turn tries again.' : 'The whole computer went back in time in ' + esc(l.restore_s) + ' s.') + '</small></p>' + (/^r\d{3,6}$/.test(l.keep || '') ? '<p><a href="/keep/' + l.keep + '" target="_blank" rel="noopener" style="color:inherit;font-weight:800">Keep the page you built together</a></p>' : '') + houseLine + memoryLine(l.memory);
+      '<p><small>' + (l.restored === false ? 'The rewind did not work this time. The next turn tries again.' : 'The whole computer went back in time in ' + esc(l.restore_s) + ' s' + (l.undid ? ', with the ' + esc(l.undid) + ' files the party left in the attic' : '') + '.') + '</small></p>' + (/^r\d{3,6}$/.test(l.keep || '') ? '<p><a href="/keep/' + l.keep + '" target="_blank" rel="noopener" style="color:inherit;font-weight:800">Keep the page you built together</a></p>' : '') + houseLine + memoryLine(l.memory);
   else if (l.kind === 'hit')
     line.innerHTML = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. ' + maker + ' built “' + esc(l.name) + '”.' + houseLine + memoryLine(l.memory);
   else line.innerHTML = '<b>No hit.</b> ' + esc(l.why);
@@ -339,7 +352,7 @@ async function tick() {
     // Where sign-in is set up, the host signs in. A wrong secret link also gets the card about the link.
     const offer = !!r.data.signin;
     $('signin').hidden = !offer; $('denied').hidden = offer && !key; $('closed').hidden = true; $('opened').hidden = true;
-    $('bookBox').hidden = true; $('playersBox').hidden = true; $('roomButtons').hidden = true; $('mapBox').hidden = true; drawHello(null);
+    $('bookBox').hidden = true; $('playersBox').hidden = true; $('roomButtons').hidden = true; $('mapBox').hidden = true; drawHello(null); drawRewind(document.querySelector('.stage'), null);
     voiceStops();
     $('status').textContent = offer ? 'Sign in to host' : 'Host link needed'; return;
   }
@@ -352,8 +365,9 @@ async function tick() {
   $('closed').hidden = !!v.open; $('opened').hidden = !v.open; $('playersBox').hidden = !v.open; $('roomButtons').hidden = !v.open;
   // The party's page comes off the Tree in the background. Look again in 20 s, unless a new room has opened by then.
   if (!v.open && seenOnce) { invite = ''; clearTimeout(backTimer); backTimer = setTimeout(() => { if (!invite) $('tree').src = '/tree/?t=' + Date.now(); }, 20000); }
-  if (!v.open) { voiceStops(); }
-  if (!v.open) { $('status').textContent = v.ai_resting ? 'The house is playing alone (the AI is resting)' : 'The AI is playing alone'; $('sub').innerHTML = '<h1>The party screen</h1>'; $('roomInfo').textContent = ''; drawLast(null); $('mapBox').hidden = true; seenOnce = false; lastSeen = 0; return; }
+  if (!v.open) { voiceStops(); letSleep(); } else stayAwake();
+  drawRewind(document.querySelector('.stage'), v.open ? v.rewind : null);
+  if (!v.open) { $('status').textContent = v.ai_resting ? 'The house is playing alone (the AI is resting)' : 'The page is playing alone: the AI builds one turn an hour, the house the rest'; $('sub').innerHTML = '<h1>The party screen</h1>'; $('roomInfo').textContent = ''; drawLast(null); $('mapBox').hidden = true; seenOnce = false; lastSeen = 0; return; }
   $('where').textContent = location.host + '/play'; $('code').textContent = v.code;
   // The invite link carries the room code after the #, so a friend only has to type a name.
   const link = location.origin + '/play#' + v.code;

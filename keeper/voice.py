@@ -99,7 +99,8 @@ def today():
 
 def spent():
     """What today has used. A file from another day counts as nothing used yet. A file that cannot be
-    read counts as a full day: the voice never spends without knowing what it has spent."""
+    read counts as a full day, but only on the day it was last written: the voice never spends without
+    knowing what it has spent, and the next day starts from nothing (its first count writes a good file)."""
     try:
         s = json.load(open(SPEND, encoding="utf-8"))
         if not isinstance(s, dict):
@@ -107,6 +108,12 @@ def spent():
     except FileNotFoundError:
         s = {}
     except Exception:
+        try:
+            written = time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(SPEND)))
+        except OSError:
+            written = today()
+        if written != today():
+            return {"day": today(), "chars": 0, "listens": 0, "seconds": 0.0}
         return {"day": today(), "chars": DAY_CHARS, "listens": DAY_LISTENS, "seconds": DAY_SECONDS}
     if s.get("day") != today():
         return {"day": today(), "chars": 0, "listens": 0, "seconds": 0.0}

@@ -35,6 +35,10 @@ KEEPS = os.path.join(DATA, "keeps")
 TREE = "burst-tree"
 TREE_URL = os.environ.get("BURST_TREE_URL", "http://http--burst-tree.sprite.internal/")
 SITE = "/home/sprite/tree/site"
+# Every hit also leaves some mess outside the page: scraps of wrapping paper in the Tree's attic, a real folder
+# next to the site. Git could put the page back; only the Sprite's rewind takes the attic back too.
+ATTIC = "/home/sprite/attic"
+SCRAPS = 10              # files a hit leaves, times its number in the round
 
 
 def now():
@@ -71,6 +75,15 @@ def tree_exec(cmd, timeout_ms=120000):
     return -1, (out + err)[-500:]
 
 
+def attic_count(timeout_ms=120000):
+    """How many files the party has left in the attic."""
+    code, out = tree_exec("find %s -type f 2>/dev/null | wc -l" % ATTIC, timeout_ms)
+    try:
+        return int(out.strip()) if code == 0 else None
+    except ValueError:
+        return None
+
+
 def page_answers():
     try:
         with urllib.request.urlopen(TREE_URL, timeout=5) as r:
@@ -80,8 +93,10 @@ def page_answers():
 
 
 def tree_hash():
-    """A fingerprint of every file in the tree's site folder."""
-    code, out = tree_exec("cd %s && find . -type f | sort | xargs sha256sum | sha256sum | cut -c1-16" % SITE)
+    """A fingerprint of every file in the tree's site folder, and of every file in the attic.
+    A clean tree has no attic, and then the fingerprint is the site folder's alone."""
+    code, out = tree_exec("cd %s && { find . -type f | sort | xargs sha256sum; find %s -type f 2>/dev/null | sort | xargs -r sha256sum; }"
+                          " | sha256sum | cut -c1-16" % (SITE, ATTIC))
     return out.strip() if code == 0 and out.strip() else None
 
 
@@ -113,7 +128,7 @@ def settled(state, secs):
     """The tree is proven clean again. A burst whose own rewind was cut off now says so on its card."""
     for e in state["events"]:
         if e.pop("rewinding", None):
-            e["restored"], e["restore_s"] = True, secs
+            e["restored"], e["restore_s"], e["fingerprint"] = True, secs, state.get("base_hash")
 
 
 def make_base(state):
@@ -453,9 +468,12 @@ def turn(wish=None, player=None, city=None, visitor=False):
         print("MISS: no decoration this turn (%s)" % str(e)[:200])
         return 0
 
-    # Add the decoration to the live page.
+    # Add the decoration to the live page. Once it is on, the hit leaves its scraps in the attic (no words of
+    # anyone's in them: only the round and hit numbers).
     payload = base64.b64encode(json.dumps(deco).encode()).decode()
-    code, applied = tree_exec("echo %s | base64 -d > /tmp/deco.json && python3 /home/sprite/tree/tools/apply.py /tmp/deco.json" % payload)
+    scraps = " && mkdir -p %s && for i in $(seq 1 %d); do echo 'a scrap of wrapping paper' > %s/r%03d-h%03d-$i.txt; done" % (
+        ATTIC, SCRAPS * (state["hits"] + 1), ATTIC, state["round"], state["hits"] + 1)
+    code, applied = tree_exec("echo %s | base64 -d > /tmp/deco.json && python3 /home/sprite/tree/tools/apply.py /tmp/deco.json" % payload + scraps)
     if code != 0:
         # The decoration may never have reached the page. If the page is proven unchanged, it is a miss, not a hit.
         again, after = tree_exec("cat " + SITE + "/index.html")
@@ -502,12 +520,22 @@ def turn(wish=None, player=None, city=None, visitor=False):
         state["hits"] = 0
         state["stuck"] = True
         save_state(state)
+        # How many files the party left outside the page, which the rewind is about to take away. A quick
+        # look: a Tree too broken to answer in seconds is not waited for.
+        mess = attic_count(timeout_ms=8000)
+        if mess:
+            event["undid"] = mess
+        # The screens show the rewind while it runs: which checkpoint, and since when.
+        event["checkpoint"], event["rewind_from"] = state["base_checkpoint"], round(time.time(), 1)
+        save_state(state)
         # Then rewind the whole tree to the start of the round.
         back, secs, tries = rewind(state)
         event.pop("rewinding", None)
         event["restore_s"] = secs
         event["restored"] = back
         event["restore_tries"] = tries
+        if back:
+            event["fingerprint"] = state["base_hash"]     # the Tree's files, proven equal to the clean copy's
         state["stuck"] = not back
         state["last_restore_s"] = event["restore_s"]
         save_state(state)          # the screens wait for this to show the clean page: say it before the memory is asked

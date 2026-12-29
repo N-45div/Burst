@@ -7,17 +7,31 @@ The real game asks an AI model, through the Sprite's Ollama connector.
 When the AI cannot be reached (no connector, no allowance left, no answer), the house
 builds the decoration from its own party box (housekit.py), and the result says so.
 """
+import contextlib
 import json
 import os
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
 
 import housekit
 
+try:
+    import fcntl                      # the Keeper (Linux): one counter at a time across processes too
+except ImportError:
+    fcntl = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 REST = os.path.join(HERE, "data", "ai_rest.json")
+SPEND = os.path.join(HERE, "data", "ai_spend.json")
+# The AI's allowance is the host's money. So the AI is asked at most DAY_CALLS times a UTC day, for everything
+# (party wishes, lone turns, finding a town), and alone it builds at most one turn an hour: parties come first.
+DAY_CALLS = 150
+LONE_GAP = 3600
+LONE_SLACK = 300                      # the 15-minute turns start a few seconds apart: the hourly one must not slip
+COUNTING = threading.Lock()
 
 # ---------------------------------------------------------------------------
 # The AI. It is reached through the Sprite's Ollama connector. The API key lives
@@ -93,6 +107,74 @@ def rest(why, minutes):
     return why
 
 
+def today():
+    return time.strftime("%Y-%m-%d", time.gmtime())
+
+
+def spent():
+    """What the AI was asked today: {"day", "calls", "lone_at"}.
+    A file that cannot be read counts as a full day, but only on the day it was last written: the next day
+    starts from nothing, and its first count writes a good file again."""
+    try:
+        s = json.load(open(SPEND, encoding="utf-8"))
+        if s.get("day") != today():
+            return {"day": today(), "calls": 0, "lone_at": float(s.get("lone_at", 0))}
+        return {"day": today(), "calls": int(s.get("calls", 0)), "lone_at": float(s.get("lone_at", 0))}
+    except FileNotFoundError:
+        return {"day": today(), "calls": 0, "lone_at": 0}
+    except Exception:
+        try:
+            written = time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(SPEND)))
+        except OSError:
+            written = today()
+        if written != today():
+            return {"day": today(), "calls": 0, "lone_at": 0}
+        return {"day": today(), "calls": DAY_CALLS, "lone_at": time.time()}
+
+
+@contextlib.contextmanager
+def counting():
+    """One counter at a time: the web server's threads (a town to find), and turn.py in its own process."""
+    with COUNTING:
+        f = None
+        try:
+            os.makedirs(os.path.dirname(SPEND), exist_ok=True)
+            f = open(SPEND + ".lock", "a")
+            if fcntl:
+                fcntl.flock(f, fcntl.LOCK_EX)
+        except OSError:
+            pass
+        try:
+            yield
+        finally:
+            if f:
+                f.close()                      # closing it lets the next counter in
+
+
+def spend(add_calls=0, **change):
+    """Write the day's count down: add_calls more questions, and any other change. Call it inside counting().
+    False when it could not be written: then the AI is not asked, so the count can never be skipped."""
+    s = spent()
+    s["calls"] += add_calls
+    s.update(change)
+    tmp = "%s.%d.%d.tmp" % (SPEND, os.getpid(), threading.get_ident())
+    try:
+        os.makedirs(os.path.dirname(SPEND), exist_ok=True)
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(s, f)
+        os.replace(tmp, SPEND)
+        return True
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        return False
+
+
+def lone_due():
+    """True when the AI may build a turn alone: the last one it built alone was about an hour ago or more."""
+    return time.time() - spent()["lone_at"] >= LONE_GAP - LONE_SLACK
+
+
 def available():
     """(gateway address, None) when the AI may be asked now, or (None, why not)."""
     if os.environ.get("BURST_DECORATOR") == "house":
@@ -105,7 +187,14 @@ def available():
 
 
 def chat(base, request, timeout):
-    """One question to the model. A refusal or a silence is remembered, so the next turns do not wait for it."""
+    """One question to the model. A refusal or a silence is remembered, so the next turns do not wait for it.
+    Every question counts towards the day's share, asked or not answered."""
+    with counting():
+        if spent()["calls"] >= DAY_CALLS:
+            midnight = (int(time.time()) // 86400 + 1) * 86400
+            raise Unreachable(rest("the AI has used today's share of its allowance", max(1, (midnight - time.time()) / 60)))
+        if not spend(add_calls=1):
+            raise Unreachable(rest("the AI's count could not be written down", 30))
     req = urllib.request.Request(base + "/api/chat", data=json.dumps(request).encode(),
                                  headers={"Content-Type": "application/json"})
     try:
@@ -181,7 +270,13 @@ def model_decoration(state, page_html, base, wish=None, past=None):
 def next_decoration(state, page_html, wish=None, past=None, player=None):
     """The AI when it can be reached. If not, the house builds it from its party box, and says why."""
     base, why = available()
+    trial = os.environ.get("BURST_LONE") == "always"      # a model tried by hand (scripts/round.sh): every turn
+    if base and not wish and not trial and not lone_due():
+        base, why = None, "alone, the AI builds one turn an hour, to keep its allowance for parties"
     if base:
+        if not wish and not trial:
+            with counting():
+                spend(lone_at=time.time())
         try:
             return model_decoration(state, page_html, base, wish, past)
         except Unreachable as e:

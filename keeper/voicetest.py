@@ -26,7 +26,9 @@ import time
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import guests
 import room
+import turn
 import voice
 import web
 
@@ -108,6 +110,27 @@ def ask(path, body=None, token="", host=False, kind="application/json", raw=None
         return r.status, json.loads(out or b"{}")
     except ValueError:
         return r.status, {}
+
+
+def real_party():
+    """A real party is on the Tree. Its page shows in the live frame, so no picture is taken: the pictures stay public,
+    and a party's page must go when the host wipes the book."""
+    return turn.party_is_on() or bool(turn.load_state().get("party"))
+
+
+def picture(page, name, part=None):
+    """A real screen for the public page's "What a party looks like" (web.PICTURES), with made-up guests."""
+    if real_party():
+        print("   (no picture %s: a real party is on the Tree)" % name)
+        return
+    try:
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pics")
+        os.makedirs(folder, exist_ok=True)
+        page.wait_for_timeout(900)                                  # let the cards finish coming in
+        (page.locator(part) if part else page).screenshot(path=os.path.join(folder, name + ".tmp.jpg"), type="jpeg", quality=82)
+        os.replace(os.path.join(folder, name + ".tmp.jpg"), os.path.join(folder, name))
+    except Exception as e:
+        print("   (no picture %s: %s)" % (name, repr(e)[:80]))
 
 
 def party(**change):
@@ -205,7 +228,7 @@ def server_checks():
     # What the big screen says
     code, out = said("welcome", now)
     text = out.get("text", "")
-    check("a new guest is greeted by name and found town", text == "Say hello to Ada, from Pune!", text)
+    check("a new guest is greeted by name, who they are and found town", text == "Say hello to Ada, the granddaughter from Pune!", text)
     check("the line comes back as sound", out.get("audio") and base64.b64decode(out["audio"]) == TONE)
     sent = calls[-1] if calls else ("", "", b"{}")
     check("Deepgram is asked with the Flux voice, as MP3", sent[0] == "/v2/speak?model=flux-sienna-en&encoding=mp3"
@@ -218,27 +241,56 @@ def server_checks():
     code, out = said("weather", now)
     check("only the room's own moments can be said", code == 409 and len(calls) == before, code)
 
-    party(welcome={"name": "Ben", "who": "", "city": "Thrissur", "back": True, "last_day": "28 Dec 2026",
+    party(welcome={"name": "Ben", "who": "My Neighbour", "city": "Thrissur", "back": True, "last_day": "28 Dec 2026",
                    "last_wish": "a snowman.", "last_party": "Merry Christmas", "t": now + 1})
     code, out = said("welcome", now + 1)
-    check("a guest who is back hears what they brought last time",
-          out.get("text") == "Ben is back! Last time, on 28 Dec 2026, Ben brought a snowman.", out.get("text"))
+    check("a guest who is back hears who they are and what they brought last time",
+          out.get("text") == "Ben is back, the neighbour! Last time, on 28 December, Ben brought a snowman.", out.get("text"))
+    party(welcome={"name": "Ben", "who": "", "city": "Thrissur", "back": True, "last_day": "30 Dec 2025",
+                   "last_wish": "", "last_party": "Merry Christmas", "t": now + 1.2})
+    code, out = said("welcome", now + 1.2)
+    check("a day from another year is said with its year",
+          out.get("text") == "Ben is back! Last time, on 30 December 2025, Ben came to Merry Christmas.", out.get("text"))
     party(welcome={"name": "Ben", "who": "", "city": "Thrissur", "back": False, "t": now + 1.5})
     code, out = said("welcome", now + 1.5)
     check("a town that was never found on the map is not said", out.get("text") == "Say hello to Ben!", out.get("text"))
+    party(welcome={"name": "Ada", "who": "", "city": "Pune", "back": False, "t": now + 1.7})
+    code, out = said("welcome", now + 1.7)
+    check("with only a town, no comma: Ada from Pune", out.get("text") == "Say hello to Ada from Pune!", out.get("text"))
+    party(welcome={"name": "Ada", "who": "", "city": "Pune", "back": True, "last_day": "28 Dec 2026",
+                   "last_wish": "a snowman", "last_party": "Merry Christmas", "t": now + 1.8})
+    code, out = said("welcome", now + 1.8)
+    check("back, with only a town: Ada from Pune is back (not 'back from Pune')",
+          out.get("text") == "Ada from Pune is back! Last time, on 28 December, Ada brought a snowman.", out.get("text"))
+    # What guests really type in "Who are you to the host?", as the big screen says it.
+    asked = {"Her daughter": "the daughter from Pune", "his sister": "the sister from Pune", "Best Friend": "the best friend from Pune",
+             "<b>granddaughter</b> of Rose & more": "granddaughter of Rose, from Pune", "Uncle Tom": "Uncle Tom, from Pune",
+             "Rose\u2019s cousin": "Rose\u2019s cousin, from Pune", "me": "from Pune", "from work": "from Pune", "nobody": "from Pune",
+             "Maya's best friend from ": "Maya\u2019s best friend, from Pune", "a friend from work": "the friend from work, from Pune",
+             "the host": "the host from Pune", "Maya": "from Pune", "my best friend": "the best friend from Pune"}
+    wrong = {typed: room.about_guest(guests.clean_who(typed), "Pune") for typed in asked}
+    wrong = {typed: got for typed, got in wrong.items() if got != asked[typed]}
+    check("what a guest typed is said kindly: no 'the her daughter', no 'the me'", not wrong, wrong)
 
     party(status="working", building={"player": "Ada", "wish": "<b>falling snow</b>!", "t": now + 2})
     code, out = said("building", now + 2)
     check("a wish is said while it is built", out.get("text") == "Ada from Pune wishes for bfalling snow/b!", out.get("text"))
     check("no angle brackets ever reach the voice", "<" not in json.loads(calls[-1][2])["text"], calls[-1][2][:80])
 
-    party(last={"kind": "hit", "player": "Ada", "wish": "snow", "hit": 4, "t": now + 3})
+    party(last={"kind": "hit", "player": "Ada", "wish": "snow", "hit": 4, "next": "Ben", "t": now + 3})
     code, out = said("last", now + 3)
-    check("a hit that held is said", out.get("text") == "It held! That was hit number 4.", out.get("text"))
+    check("a hit that held is said, and whose turn it is now", out.get("text") == "It held! That was hit number 4. Ben, your turn!", out.get("text"))
     party(last={"kind": "burst", "player": "Ada", "wish": "snow", "restore_s": 3.4, "t": now + 4})
     code, out = said("last", now + 4)
     check("a burst is said, with the rewind", out.get("text") == "Boom! Ada's wish burst the page. Ada wins the round! "
           "The whole computer went back in time in 3 seconds.", out.get("text"))
+    real = room.guests.brought                   # the test's turns never reach the real guest book
+    room.guests.brought = lambda *a, **k: None
+    r = party(status="working", building={"player": "Ada", "wish": "snow", "t": now + 4.5})
+    room.write_down(r["opened"], "Ada", {"kind": "hit", "player": "Ada", "wish": "snow", "hit": 5, "t": time.time()}, ADA)
+    nxt = (room.load().get("last") or {}).get("next")
+    room.guests.brought = real
+    check("when a wish ends, whose turn is next is written down for the voice", nxt == "Ben", nxt)
     party(last={"kind": "burst", "player": "Ada", "wish": "snow", "restored": False, "t": now + 5})
     code, out = said("last", now + 5)
     check("a rewind that did not work is said plainly", out.get("text", "").endswith("The rewind did not work this time."), out.get("text"))
@@ -441,6 +493,8 @@ def server_checks():
     open(voice.SPEND, "w").write("{broken")
     code, out = said("welcome", now + 10)
     check("a broken spend file counts as a full day", out.get("audio") is None and not calls, out.get("why"))
+    os.utime(voice.SPEND, (now - 86400, now - 86400))
+    check("but only that day: the next day starts from nothing", voice.spent()["chars"] == 0, voice.spent())
     os.remove(voice.SPEND)
     deepgram["speak"] = 402
     code, out = said("welcome", now + 10)
@@ -464,6 +518,34 @@ def browser_checks():
         browser = p.chromium.launch(args=["--no-sandbox", "--autoplay-policy=no-user-gesture-required",
                                           "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"])
         broken = []
+        # The very first press on "Tap for sound" turns the sound on, never off; the next press turns it off.
+        fresh = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
+        fresh.on("pageerror", lambda e: broken.append("fresh: " + str(e)[:120]))
+        fresh.goto(BASE + "/play")
+        fresh.wait_for_selector("#mute")
+        first = fresh.inner_text("#mute")
+        fresh.click("#mute")
+        fresh.wait_for_timeout(400)
+        on = fresh.evaluate("!muted") and fresh.inner_text("#mute") == "Sound is on"
+        fresh.click("#mute")
+        fresh.wait_for_timeout(300)
+        off = fresh.evaluate("muted") and fresh.inner_text("#mute") == "Sound is off"
+        check("the first press on 'Tap for sound' turns it on; the next turns it off", first == "Tap for sound" and on and off,
+              "%s / on %s / off %s" % (first, on, off))
+        fresh.context.close()
+        # The same with the keyboard, holding the space bar down a little long (the key repeats).
+        held = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
+        held.goto(BASE + "/play")
+        held.wait_for_selector("#mute")
+        held.focus("#mute")
+        for _ in range(4):
+            held.keyboard.down(" ")
+        held.keyboard.up(" ")
+        held.wait_for_timeout(400)
+        check("holding the space bar on it turns the sound on, not off", held.evaluate("!muted") and held.inner_text("#mute") == "Sound is on",
+              held.inner_text("#mute"))
+        held.context.close()
+
         host = browser.new_context(viewport={"width": 1280, "height": 800}).new_page()
         host.on("pageerror", lambda e: broken.append("host: " + str(e)[:120]))
         host.goto(BASE + "/host#" + room.host_key())
@@ -474,12 +556,14 @@ def browser_checks():
         calls.clear()
         party(welcome={"name": "Ada", "who": "granddaughter", "city": "Pune", "back": False, "t": time.time()})
         try:
-            host.wait_for_function("document.getElementById('said').textContent.includes('Say hello to Ada, from Pune!')", timeout=15000)
+            host.wait_for_function("document.getElementById('said').textContent.includes('Say hello to Ada, the granddaughter from Pune!')", timeout=15000)
             host.wait_for_function("soundLog.includes('voice')", timeout=8000)
             ok = True
         except Exception:
             ok = False
         check("the host screen says a new guest out loud, with a caption", ok, host.inner_text("#said") if host.locator("#said").count() else "")
+        if ok:
+            picture(host, "party-voice.jpg")
         check("it asked Deepgram once", sum(1 for c in calls if c[0].startswith("/v2/speak")) == 1, len(calls))
 
         host.click("#recap")
@@ -551,6 +635,8 @@ def browser_checks():
         except Exception:
             got = False
         check("she says it, and the words land in her wish box", got, ada.input_value("#wish"))
+        if got:
+            picture(ada, "phone-mic.jpg")
         heard = [c for c in calls if c[0].startswith("/v1/listen")]
         check("the phone sent a real recording", len(heard) == 1 and heard[0][1] in voice.KINDS and len(heard[0][2]) > 500,
               (heard[0][1], len(heard[0][2])) if heard else "")

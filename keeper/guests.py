@@ -69,8 +69,11 @@ def key(name):
 
 def clean_who(who):
     """What a guest says they are. Short, plain, and never code."""
-    who = " ".join("".join(c for c in (who or "") if c.isprintable() and c not in "<>&\"'`").split())
-    return who[:WHO_CHARS]
+    who = re.sub(r"<[^<>]*>", " ", who or "").replace("'", "\u2019")   # a whole tag goes; "Maya's" keeps its apostrophe
+    who = " ".join("".join(c for c in who if c.isprintable() and c not in "<>&\"'`").split())
+    if len(who) > WHO_CHARS:                                    # cut at a word, never in the middle of one
+        who = who[:WHO_CHARS + 1].rsplit(" ", 1)[0] if " " in who[:WHO_CHARS + 1] else who[:WHO_CHARS]
+    return who
 
 
 def nice_day(day):

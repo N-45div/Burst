@@ -53,10 +53,36 @@ def wait_for(ok, secs=90):
         time.sleep(3)
 
 
+def book_picture(key):
+    """The host asks the guest book on the real screen: a picture for the public page (web.PICTURES)."""
+    try:
+        from playwright.sync_api import sync_playwright
+        folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pics")
+        os.makedirs(folder, exist_ok=True)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(args=["--no-sandbox"])
+            page = browser.new_context(viewport={"width": 1280, "height": 900}).new_page()
+            page.goto(BASE + "/host#" + key)
+            page.wait_for_selector("#bookBox:not([hidden])", timeout=15000)
+            page.fill("#q", "who brought the snowman?")
+            page.click("#askBook")
+            page.wait_for_function("document.getElementById('answers').textContent.includes('meaning (Pinecone)')", timeout=30000)
+            page.locator("#bookBox").screenshot(path=os.path.join(folder, "book-meaning.tmp.jpg"), type="jpeg", quality=82)
+            os.replace(os.path.join(folder, "book-meaning.tmp.jpg"), os.path.join(folder, "book-meaning.jpg"))
+            browser.close()
+    except Exception as e:
+        print("   (no picture of the guest book: %s)" % repr(e)[:100])
+
+
 def main():
     key = room.host_key()
     room.close_room()
     time.sleep(1)
+    if memory.base():
+        # Pinecone empties a shelf in the background, and lately it takes more than 6 minutes. So the last run's
+        # wipe is checked here, at the start of this one, long after it was asked for.
+        left = memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE)
+        check("the last run's wipe has emptied Pinecone's copy of the test guests", not left, "%d moments left" % len(left))
     guests.forget_all()
 
     # The first party.
@@ -120,6 +146,7 @@ def main():
     check("the host can ask who brought the snowman", st == 200 and a["answers"] and a["answers"][0]["who"] == "Maya", "%s, found by %s" % (a["answers"][0]["who"] if a.get("answers") else None, a.get("by")))
     if memory.base():
         check("with Pinecone, that answer comes by meaning (it is still in the book)", a.get("by") == "meaning", a.get("by"))
+        book_picture(key)
     st, a = call("/api/host/ask", {"q": "what did Tom bring"}, host=key)
     check("and what Tom brought", st == 200 and a["answers"] and "football" in a["answers"][0]["wish"], a["answers"][0]["wish"] if a.get("answers") else "")
     st, a = call("/api/host/ask", {"q": "zebra spaceship"}, host=key)
@@ -134,12 +161,16 @@ def main():
     st, a = call("/api/host/ask", {"q": "who brought the snowman?"}, host=key)
     check("at once, before Pinecone has finished its wipe, nobody is an answer", st == 200 and a["answers"] == [], json.dumps(a)[:120])
     if memory.base():
-        # Pinecone wipes in the background: once it took more than a minute, and on Tue 29 Dec, 181 s. The answers
-        # above were already empty at once, because only moments still in the book count.
+        # Pinecone wipes in the background: once it took more than a minute, on Tue 29 Dec 181 s, and on Wed 30 Dec
+        # just over 6 minutes, three runs in a row. The answers above were already empty at once, because only
+        # moments still in the book count. Pinecone must take the wipe now; that its copy is empty is checked at
+        # the start of the next run.
+        check("Pinecone takes the wipe of its copy", out.get("memory") == "wiped", out.get("memory"))
         began = time.time()
-        gone = wait_for(lambda: not memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE), 360)
-        check("the wipe empties Pinecone's copy too", out.get("memory") == "wiped" and gone,
-              "%s, empty after %d s" % (out.get("memory"), time.time() - began))
+        if wait_for(lambda: not memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE), 90):
+            print("    Pinecone's copy was empty after %d s." % (time.time() - began))
+        else:
+            print("    Pinecone is still emptying its copy after %d s: the next run checks it." % (time.time() - began))
         st, a = call("/api/host/ask", {"q": "who brought the snowman?"}, host=key)
         check("after the wipe, nobody is an answer", st == 200 and a["answers"] == [], json.dumps(a)[:120])
     call("/api/host/close", {}, host=key)
