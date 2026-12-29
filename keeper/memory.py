@@ -173,39 +173,58 @@ def recall(text, top_k=CLOSEST):
     return search(text, SPACE, FIELDS, "name", top_k)
 
 
-def waiting():
-    """The shelves a wipe is still owed on. A list that cannot be read owes every guest shelf: it fails closed."""
+def owed():
+    """Each shelf a wipe is still owed on, with the number of the latest time it was owed. A list that
+    cannot be read owes every guest shelf: it fails closed. (An older plain list counts as owed too.)"""
     try:
-        return set(json.load(open(WIPES, encoding="utf-8")))
+        d = json.load(open(WIPES, encoding="utf-8"))
     except FileNotFoundError:
-        return set()
+        return {}
     except Exception:
-        return {PEOPLE, TEST_PEOPLE}
+        return {PEOPLE: 0, TEST_PEOPLE: 0}
+    if isinstance(d, list):
+        return {s: 0 for s in d if isinstance(s, str)}
+    if isinstance(d, dict):
+        return {s: n for s, n in d.items() if isinstance(n, int)}
+    return {PEOPLE: 0, TEST_PEOPLE: 0}
+
+
+def waiting():
+    """The shelves a wipe is still owed on."""
+    return set(owed())
 
 
 def owing(change):
-    """Change the list of owed wipes in one step, locked against other threads and processes.
-    Returns False when it could not be written."""
+    """Change the owed wipes in one step, locked against other threads and processes. `change` gets
+    {shelf: number} and gives back the new one. Returns the new one, or None when it could not be written."""
     with WIPE_LOCK:
         try:
             os.makedirs(os.path.dirname(WIPES), exist_ok=True)
             with open(WIPES + ".lock", "a") as lock:
                 if fcntl:
                     fcntl.flock(lock, fcntl.LOCK_EX)          # let go when the file closes
-                now = change(waiting())
+                now = change(owed())
                 tmp = "%s.%d.%d.tmp" % (WIPES, os.getpid(), threading.get_ident())
                 with open(tmp, "w", encoding="utf-8") as f:
-                    json.dump(sorted(now), f)
+                    json.dump(now, f, sort_keys=True)
                 os.replace(tmp, WIPES)
-            return True
+            return now
         except OSError as e:
             print("memory: could not write down a wipe (%s)" % repr(e)[:120], flush=True)
-            return False
+            return None
 
 
 def owe(space):
-    """Write down that this shelf must be wiped. Until a wipe succeeds it is not read or written."""
-    return owing(lambda s: s | {space})
+    """Write down that this shelf must be wiped. Until a wipe succeeds it is not read or written.
+    Returns this mark's number (0 when it could not be written). A wipe takes off only its own mark,
+    so a mark made while that wipe was on its way (a moment that came in late) stays owed."""
+    now = owing(lambda d: dict(d, **{space: d.get(space, 0) + 1}))
+    return now[space] if now else 0
+
+
+def done(space, mark):
+    """A wipe that began with this mark succeeded: take the mark off, unless the shelf was owed again since."""
+    return owing(lambda d: {s: n for s, n in d.items() if not (s == space and n == mark)})
 
 
 def wipe(space, timeout=30):
@@ -228,7 +247,7 @@ def wipe(space, timeout=30):
     if code in (200, 202, 204, 404):           # 404: the shelf, or the whole index, was never made
         quiet_until.pop(space, None)
         if marked:
-            owing(lambda s: s - {space})
+            done(space, marked)
         return True
     if time.time() - began >= SLOW_SECS:       # Pinecone hangs: do not hold up turns and questions with it again soon
         quiet_until[space] = time.time() + RETRY_SECS

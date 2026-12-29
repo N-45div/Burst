@@ -18,6 +18,7 @@ import urllib.request
 
 import guests
 import memory
+import proc
 import room
 
 BASE = "http://localhost:8080"
@@ -154,16 +155,16 @@ def main():
 
 def wipe_while_saving():
     """The host wipes while a guest's moment is still on its way to Pinecone. Tried with a pretend Pinecone."""
-    was = memory.remember_moment, memory.owe
+    was = memory.remember_moment, memory.wipe
     owed = []
-    memory.owe = lambda space: owed.append(space) or True
+    memory.wipe = lambda space, timeout=30: owed.append(space) or True
     try:
         for wiped_meanwhile in (True, False):
             guests.save({"ada": {"name": "Ada", "who": "", "city": "", "visits": [], "brought": []}})
             memory.remember_moment = lambda m, space: (guests.forget_all() if wiped_meanwhile else 0, 1)[1]
             guests.brought("Ada", "", "", "Merry Christmas", "a star on top", "Top Star", True)
     finally:
-        memory.remember_moment, memory.owe = was
+        memory.remember_moment, memory.wipe = was
         guests.forget_all()
     check("a moment that lands just after the host's wipe is wiped again (and only then)", owed == [guests.shelf()], owed)
     check("and in a test that is the test shelf, never the real one", memory.PEOPLE not in owed)
@@ -205,11 +206,27 @@ def a_killed_test():
         guests.SPARE, guests.OWNER = guests.FILE + ".real", guests.FILE + ".real.pid"
         try:
             alive = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
-            open(guests.OWNER, "w").write(str(alive.pid))
+            time.sleep(0.2)
+            open(guests.OWNER, "w").write("%d %s" % (alive.pid, proc.started(alive.pid)))
             open(guests.SPARE, "w").write(one("Grandma"))          # the real book, set aside
             open(guests.FILE, "w").write(one("Testguest"))         # the test's own copy
+            old = time.time() - 7200
+            os.utime(guests.SPARE, (old, old))                     # a test paused for two hours
             guests.heal()
-            check("while a test runs, nobody takes the real book back", guests.testing() and list(guests.load()) == ["testguest"])
+            check("while a test runs (even paused for hours), nobody takes the real book back",
+                  guests.testing() and list(guests.load()) == ["testguest"])
+            # A real guest's gift on its way to Pinecone when a test set the real book aside: it is looked
+            # for in the real book, never in the test's copy, so a test's own wipe never wipes the real shelf.
+            gift = {"day": "2026-12-24", "party": "Merry Christmas", "wish": "a red scarf"}
+            book = json.loads(one("Grandma"))
+            book["guests"]["grandma"]["brought"].append(dict(gift, built="Red Scarf", held=True))
+            open(guests.SPARE, "w").write(json.dumps(book))
+            os.utime(guests.SPARE, (old, old))
+            check("a real gift is looked for in the real book while a test runs",
+                  guests.still_in_book("Grandma", gift, memory.PEOPLE) and not guests.still_in_book("Grandma", gift, memory.TEST_PEOPLE))
+            open(guests.OWNER, "w").write("%d 1" % alive.pid)
+            check("the same number with another start time is another program: that test is dead", not guests.testing())
+            open(guests.OWNER, "w").write("%d %s" % (alive.pid, proc.started(alive.pid)))
             alive.kill()
             alive.wait()
             check("a killed test is seen as dead", not guests.testing())

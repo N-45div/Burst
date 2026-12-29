@@ -24,6 +24,7 @@ import threading
 import time
 
 import memory
+import proc
 
 try:
     import fcntl
@@ -147,9 +148,10 @@ def brought(name, who, city, party, wish, built, held, day=None, later=False):
     def send():
         memory.remember_moment(moment, space)
         # The host may have wiped the book while that moment was on its way to Pinecone, or before an
-        # answer that never came back. It may have landed after the wipe: the shelf is wiped again.
-        if not still_in_book(name, gift):
-            memory.owe(space)
+        # answer that never came back. It may have landed after the wipe: the shelf is wiped again now
+        # (and stays owed if that fails, even if the host's own wipe finishes after this).
+        if not still_in_book(name, gift, space):
+            memory.wipe(space, timeout=10)
 
     if later:
         return send
@@ -157,9 +159,22 @@ def brought(name, who, city, party, wish, built, held, day=None, later=False):
     return None
 
 
-def still_in_book(name, gift):
-    with LOCK:
-        g = load().get(key(name))
+def still_in_book(name, gift, space):
+    """Is this gift still in the book it was written to? A test may have set the real book aside since:
+    then the real book is the spare file, and the test's copy says nothing about it."""
+    with book_lock():                     # a test cannot set the book aside or put it back mid-read
+        heal()
+        real_aside = testing()
+        if space == memory.TEST_PEOPLE and not real_aside:
+            return True                   # the test is over: its shelf is wiped at every test's start
+        path = SPARE if space == memory.PEOPLE and real_aside else FILE
+        try:
+            book = json.load(open(path, encoding="utf-8"))["guests"]
+        except FileNotFoundError:
+            book = load(heal_first=False) if path == SPARE else {}
+        except Exception:
+            return False                  # a book that cannot be read keeps nothing: wipe to be safe
+        g = book.get(key(name))
         return bool(g) and any((b["day"], b["party"], b["wish"]) == (gift["day"], gift["party"], gift["wish"])
                                for b in g["brought"])
 
@@ -306,7 +321,7 @@ def book_lock():
 def test_owner():
     """The process id of the test that has the real book set aside, as text. Empty when none."""
     try:
-        return open(OWNER).read().strip() if testing() else ""
+        return (open(OWNER).read().split() or [""])[0] if testing() else ""
     except OSError:
         return ""
 
@@ -324,8 +339,8 @@ def kept(test):
         heal()
         os.makedirs(os.path.dirname(FILE), exist_ok=True)
         before = open(FILE, "rb").read() if os.path.exists(FILE) else b'{"guests": {}}'
-        with open(OWNER, "w") as f:       # first say who sets the book aside, then set it aside
-            f.write(str(os.getpid()))
+        with open(OWNER, "w") as f:       # first say who sets the book aside (and when it started), then set it aside
+            f.write("%d %s" % (os.getpid(), proc.started(os.getpid())))
         with open(SPARE, "wb") as f:
             f.write(before)
     try:
@@ -348,22 +363,16 @@ def kept(test):
 def testing():
     """True while the test that set the real guest book aside is still running."""
     try:
-        if time.time() - os.path.getmtime(SPARE) > 1800:      # no test takes that long
-            return False
-        pid = int(open(OWNER).read().strip() or 0)
-    except (OSError, ValueError):
+        os.path.getmtime(SPARE)
+        bits = open(OWNER).read().split()
+        pid, start = int(bits[0]), (bits[1] if len(bits) > 1 else "")
+    except (OSError, ValueError, IndexError):
         return False                      # no spare, or nobody owns it
-    if pid <= 0:
-        return False
-    if pid == os.getpid() or os.name != "posix":
-        return True
-    try:
-        os.kill(pid, 0)                   # asks only whether that test is still alive
-    except ProcessLookupError:
-        return False
-    except OSError:
-        pass
-    return True
+    if os.name != "posix":
+        return pid > 0                    # only on a test machine: no way to ask
+    # The number and the start time: after a restart the same number may be another program's.
+    # A test that is only paused still counts, however long, so its copy is never swapped under it.
+    return proc.running(pid, start)
 
 
 def heal():

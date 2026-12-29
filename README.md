@@ -69,6 +69,7 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 | `keeper/guests.py` | The guest book: who came, who they are, what they brought |
 | `keeper/memory.py` | The Pinecone memory: one shelf for decorations, one for the guest book (wiped with it), one for test guests |
 | `keeper/signin.py` | The host's WorkOS sign-in, with PKCE, so no WorkOS secret is stored anywhere |
+| `keeper/proc.py` | Tells whether a test that set real files aside is still running (its number and its start time) |
 | `keeper/*test.py` | Tests that run on the real Sprites, with the real AI when it can be reached. `selftest.py` breaks the page on purpose. `wipetest.py` runs anywhere, with a pretend Pinecone |
 | `scripts/` | Small `curl` scripts that drive Sprites through the Sprites API |
 

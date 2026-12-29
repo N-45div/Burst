@@ -55,8 +55,22 @@ check("and the next try mends it", memory.moments("snow", space="people") != [] 
 os.remove(memory.WIPES)
 check("no list at all owes nothing", memory.waiting() == set())
 import threading
-memory.owing(lambda s: set())
+memory.owing(lambda d: {})
 ts = [threading.Thread(target=memory.owe, args=("s%d" % i,)) for i in range(40)]
 [t.start() for t in ts]; [t.join() for t in ts]
 check("40 wipes written down at once are all kept", memory.waiting() == {"s%d" % i for i in range(40)})
+# A guest's moment comes in late: the shelf is owed again while a wipe is on its way to Pinecone.
+memory.owing(lambda d: {})
+late = {"on": True}
+def late_owe(method, path, body=None, timeout=10):
+    if path.endswith("/documents/delete") and late["on"]:
+        late["on"] = False
+        memory.owe("people")
+    return 200, {}
+memory.call = late_owe
+check("a wipe that succeeds leaves a mark made while it was on its way", memory.wipe("people") is True and memory.waiting() == {"people"})
+check("and the next wipe takes that one off", memory.wipe("people") is True and memory.waiting() == set())
+open(memory.WIPES, "w").write('["people"]')
+check("an older plain list of owed wipes still counts", memory.waiting() == {"people"} and memory.wipe("people") is True
+      and memory.waiting() == set())
 print("wipetest:", "ALL PASS" if not bad else "%d FAILED" % bad)

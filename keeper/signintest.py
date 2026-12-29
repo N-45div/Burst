@@ -20,6 +20,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+import proc
 import room
 import signin
 
@@ -307,14 +308,27 @@ def a_killed_test():
         check("once it is dead, the real settings come back", signin.heal() is True and signin.read(signin.CONFIG)["client_id"] == "real"
               and signin.read(signin.OWNER)["user"] == "the real host")
         check("and the test's own files go", not os.path.exists(signin.SESSIONS) and not os.path.exists(signin.TEST_MARK))
-        # A mark older than any test, whose number now belongs to a live process (after a restart): a dead test's.
+        # The same number, but another program now (after a restart its start time differs): a dead test's.
         os.replace(signin.CONFIG, signin.CONFIG + ".real")
         open(signin.CONFIG, "w").write('{"client_id": "client_test"}')
-        signin.write(signin.TEST_MARK, {"pid": os.getppid(), "had": ["workos.json", "host-owner.json"]})
-        old = time.time() - signin.TEST_STALE_SECS - 60
-        os.utime(signin.TEST_MARK, (old, old))
-        check("a mark too old for any test is put right, even if its number is in use again",
+        parent = os.getppid()
+        signin.write(signin.TEST_MARK, {"pid": parent, "start": "1", "had": ["workos.json", "host-owner.json"]})
+        check("a mark whose number now belongs to another program is put right",
               signin.heal() is True and signin.read(signin.CONFIG)["client_id"] == "real")
+        # A test paused for hours is still that test: nothing is put back under it.
+        os.replace(signin.CONFIG, signin.CONFIG + ".real")
+        open(signin.CONFIG, "w").write('{"client_id": "client_test"}')
+        signin.write(signin.TEST_MARK, {"pid": parent, "start": proc.started(parent), "had": ["workos.json"]})
+        old = time.time() - 7200
+        os.utime(signin.TEST_MARK, (old, old))
+        check("a test that is only paused, however long, keeps the settings aside",
+              signin.heal() is False and signin.read(signin.CONFIG)["client_id"] == "client_test")
+        # A mark left empty by a sudden stop: the set-aside settings come back, nothing else is removed.
+        open(signin.TEST_MARK, "w").close()
+        open(signin.SESSIONS, "w").write("{}")
+        check("an empty mark (a sudden stop) puts the real settings back and removes nothing else",
+              signin.heal() is True and signin.read(signin.CONFIG)["client_id"] == "real"
+              and os.path.exists(signin.SESSIONS) and not os.path.exists(signin.TEST_MARK))
     finally:
         signin.CONFIG, signin.OWNER, signin.SESSIONS, signin.TEST_MARK = real
 
@@ -322,14 +336,17 @@ def a_killed_test():
 def kept(test):
     """Set the real sign-in settings aside, run the test, put them back. A mark says which test set them
     aside, so the web server (signin.heal) puts them back if this test is killed."""
+    global bad
     signin.heal()                         # an earlier run that was killed is put right first
     files = (signin.CONFIG, signin.OWNER, signin.SESSIONS)
+    me = os.getpid()
     with signin.files_lock():             # never in the middle of a real sign-in or a setup
-        if signin.read(signin.TEST_MARK):
-            print("another sign-in test is running. Run the tests one at a time.")
+        if os.path.exists(signin.TEST_MARK) or any(os.path.exists(f + ".real") for f in files):
+            print("another sign-in test is running, or the real settings are still set aside. Run the tests one at a time.")
             print("signintest: NOT RUN")
             sys.exit(2)
-        signin.write(signin.TEST_MARK, {"pid": os.getpid(), "had": [os.path.basename(f) for f in files if os.path.exists(f)]})
+        signin.write(signin.TEST_MARK, {"pid": me, "start": proc.started(me),
+                                        "had": [os.path.basename(f) for f in files if os.path.exists(f)]})
         for f in files:
             if os.path.exists(f):
                 os.replace(f, f + ".real")
@@ -337,12 +354,17 @@ def kept(test):
         return test()
     finally:
         with signin.files_lock():
-            for f in files:
-                if os.path.exists(f):
-                    os.remove(f)
-                if os.path.exists(f + ".real"):
-                    os.replace(f + ".real", f)
-            os.remove(signin.TEST_MARK)
+            if signin.read(signin.TEST_MARK).get("pid") != me:
+                # Someone already put the real settings back: these files are the real ones now. Touch nothing.
+                print("the real sign-in settings were put back during this test: nothing was changed at the end. FAIL")
+                bad += 1
+            else:
+                for f in files:
+                    if os.path.exists(f):
+                        os.remove(f)
+                    if os.path.exists(f + ".real"):
+                        os.replace(f + ".real", f)
+                os.remove(signin.TEST_MARK)
 
 
 if __name__ == "__main__":

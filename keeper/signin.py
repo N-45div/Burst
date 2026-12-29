@@ -39,6 +39,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import proc
+
 try:
     import fcntl                      # on the Keeper: the settings files are locked across processes too
 except ImportError:
@@ -58,7 +60,6 @@ FLOW_SECS = 600              # a sign-in must come back within 10 minutes
 CLAIM_MINUTES = 30           # the claim link works this long after setup
 MAX_TRADES = 600             # code trades with WorkOS in one minute, for everybody together: only a backstop
 MAX_TRADES_EACH = 5          # and for one caller (an IPv6 caller is its /64), when the proxy says who is calling
-TEST_STALE_SECS = 1800       # no sign-in test takes this long: an older mark is a dead one
 SAFE = r"[A-Za-z0-9_-]"      # what a state, a PKCE secret and a claim are made of
 LOCK = threading.RLock()
 trades = {}                  # caller -> when their last code trades happened ("" is everybody)
@@ -119,7 +120,8 @@ def api(c):
 
 def read(path):
     try:
-        return json.load(open(path, encoding="utf-8"))
+        d = json.load(open(path, encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
     except Exception:
         return {}
 
@@ -129,6 +131,8 @@ def write(path, data):
     tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(data, f)
+        f.flush()
+        os.fsync(f.fileno())              # small files, rarely written: a sudden stop never leaves one empty
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
 
@@ -316,33 +320,24 @@ def heal():
     if not os.path.exists(TEST_MARK):     # the usual case: one look, no lock
         return False
     with files_lock():
-        mark = read(TEST_MARK)
-        if not mark:
+        if not os.path.exists(TEST_MARK):
             return False
+        mark = read(TEST_MARK)            # written whole under this lock, so empty only after a crash
         try:
-            stale = time.time() - os.path.getmtime(TEST_MARK) > TEST_STALE_SECS
-        except OSError:
-            return False
-        pid = int(mark.get("pid") or 0)
-        if not stale:                     # an old mark is a dead test's, even if its number is in use again
-            if pid == os.getpid():
-                return False              # this very process is the test: it puts them back itself
-            if pid > 0:
-                try:
-                    os.kill(pid, 0)
-                    return False          # still running
-                except ProcessLookupError:
-                    pass
-                except OSError:
-                    return False
+            pid = int(mark.get("pid") or 0)
+        except (TypeError, ValueError):
+            pid = 0
+        if mark and proc.running(pid, str(mark.get("start") or "")):
+            return False                  # that very test is still running (or this is it): it puts them back itself
+        had = mark.get("had") if isinstance(mark.get("had"), list) else None
         for f in (CONFIG, OWNER, SESSIONS):
             try:
                 if os.path.exists(f + ".real"):
                     os.replace(f + ".real", f)
-                elif os.path.basename(f) not in mark.get("had", []):
+                elif had is not None and os.path.basename(f) not in had:
                     os.remove(f)          # the test's own file: there was no real one
             except FileNotFoundError:
-                pass
+                pass                      # (a mark that cannot be read: only the set-aside files come back)
         try:
             os.remove(TEST_MARK)
         except FileNotFoundError:
@@ -358,6 +353,9 @@ def cli():
         sys.exit(2)
     if what == "setup" and len(sys.argv) == 4:
         base = sys.argv[3].strip().rstrip("/")
+        if not re.fullmatch(r"https://[A-Za-z0-9.-]+(:\d+)?|http://localhost(:\d+)?", base):
+            print("usage: python3 signin.py setup CLIENT_ID https://THE-KEEPER'S-PUBLIC-ADDRESS")
+            sys.exit(2)
         c = {k: v for k, v in (config() or {}).items() if k not in ("client_id", "base", "api")}
         c.update(client_id=sys.argv[2].strip(), base=base)
         write(CONFIG, c)
