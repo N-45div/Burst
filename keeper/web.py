@@ -7,11 +7,16 @@
 /host    the host's screen (the host signs in with WorkOS, or uses the secret link)
 /auth/   the host's WorkOS sign-in and sign-out (see signin.py)
 /tree/   the live piñata, passed through from the private Tree Sprite
+
+The voice (see voice.py) is only for the host screen (/api/host/say) and for the guest whose turn it is
+(/api/listen). Nothing on the public show page can make Deepgram work.
 """
+import base64
 import html
 import json
 import os
 import re
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -23,6 +28,7 @@ import memory
 import room
 import signin
 import visitors
+import voice
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
@@ -265,6 +271,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 TREE = urllib.request.build_opener(NoRedirect)
 TREE_MAX = 5000000
+BODY_MAX = 4096                                   # what any request may send
+LISTEN_MAX = voice.AUDIO_MAX * 4 // 3 + 1024      # a guest's recording, as base64 inside the request
+EARS = threading.BoundedSemaphore(2)              # recordings taken in at once
 
 
 def tree_page(path):
@@ -417,15 +426,57 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, open(full, "rb").read(), kind)
         self.send(404, b"not found", "text/plain")
 
+    def listen(self):
+        """The guest whose turn it is said their wish. The words go back to their phone to check.
+
+        The recording is read only after the room says this guest may send one now, so a stranger cannot
+        make the Keeper take in big uploads, and only two are taken in at once."""
+        token = self.headers.get("X-Burst-Token", "")
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = -1
+        try:
+            room.may_listen(token)
+        except room.Refused as r:
+            if 0 < size <= 16384:
+                self.rfile.read(size)                 # a small one is read and dropped, so the answer arrives whole
+            else:
+                self.close_connection = True          # a big one is never read: this connection ends here
+            return self.json(409, {"error": str(r)})
+        if not 0 < size <= LISTEN_MAX:
+            self.close_connection = True
+            if size > LISTEN_MAX:
+                return self.json(413, {"error": "That was too long. Say your wish in a few words."})
+            return self.json(400, {"error": "That recording could not be read."})
+        if not EARS.acquire(blocking=False):
+            self.close_connection = True
+            return self.json(429, {"error": "One moment, then try again."})
+        try:
+            try:
+                body = json.loads(self.rfile.read(size))
+                audio = base64.b64decode(str(body.get("audio") or ""), validate=True)
+                kind = body.get("type")
+            except Exception:
+                return self.json(400, {"error": "That recording could not be read."})
+            try:
+                return self.json(200, {"text": room.listen(token, audio, kind)})
+            except room.Refused as r:
+                return self.json(409, {"error": str(r)})
+        finally:
+            EARS.release()
+
     def do_POST(self):
         path = self.path.split("?")[0]
         # Only real callers say "application/json". A page inside the sandboxed frame cannot send that
         # across to this site, so AI-written code can never join a room or hit the page by itself.
         if not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
             return self.json(415, {"error": "That request could not be read."})
+        if path == "/api/listen":
+            return self.listen()
         try:
             size = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(size) or b"{}") if 0 < size <= 4096 else {}
+            body = json.loads(self.rfile.read(size) or b"{}") if 0 < size <= BODY_MAX else {}
             if not isinstance(body, dict):
                 body = {}
         except Exception:
@@ -442,6 +493,30 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/wish":
                 room.wish(self.headers.get("X-Burst-Token", ""), body.get("wish"))
                 return self.json(200, {"ok": True})
+            if path == "/api/host/say":
+                # The big screen says one moment of the party, or the recap. The room makes every line itself.
+                if not host_ok(self):
+                    return not_host(self)
+                about, t = body.get("about"), body.get("t")
+                make = lambda: voice.plain(room.recap() if about == "recap" else room.line(about, t))
+                text = make()
+                if body.get("quiet"):                 # a screen with its sound off wants the words only
+                    return self.json(200, {"text": text, "audio": None})
+                try:
+                    def still():
+                        try:
+                            return make() == text
+                        except room.Refused:
+                            return False
+                    def charge(n):
+                        with room.LOCK:               # still true, and counted, in one step: no wipe can come between
+                            if not still():
+                                raise voice.Quiet("That moment has passed.")
+                            room.spoke(n)
+                    mp3 = voice.speak(text, charge=charge, still=still)   # a new line counts against the party's share
+                    return self.json(200, {"text": text, "audio": base64.b64encode(mp3).decode()})
+                except voice.Quiet as q:
+                    return self.json(200, {"text": text, "audio": None, "why": str(q)})
             if path == "/auth/logout":
                 where = signin.sign_out(self)
                 self.send_response(200)

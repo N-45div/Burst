@@ -134,10 +134,10 @@ def main():
     st, a = call("/api/host/ask", {"q": "who brought the snowman?"}, host=key)
     check("at once, before Pinecone has finished its wipe, nobody is an answer", st == 200 and a["answers"] == [], json.dumps(a)[:120])
     if memory.base():
-        # Pinecone wipes in the background: once it took more than a minute. The answers above were already
-        # empty at once, because only moments still in the book count.
+        # Pinecone wipes in the background: once it took more than a minute, and on Tue 29 Dec, 181 s. The answers
+        # above were already empty at once, because only moments still in the book count.
         began = time.time()
-        gone = wait_for(lambda: not memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE), 180)
+        gone = wait_for(lambda: not memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE), 360)
         check("the wipe empties Pinecone's copy too", out.get("memory") == "wiped" and gone,
               "%s, empty after %d s" % (out.get("memory"), time.time() - began))
         st, a = call("/api/host/ask", {"q": "who brought the snowman?"}, host=key)

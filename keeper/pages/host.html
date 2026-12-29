@@ -46,19 +46,22 @@
 #bookRow{display:flex;gap:8px;margin-bottom:4px}
 #bookBox h2{display:flex;align-items:center;gap:10px}
 #answers p{margin:10px 0 0;font-size:17px}
+/* What the voice just said, written out: for anyone who cannot hear it. Big enough to read from a chair. */
+#said{margin:4px 0 0;font-size:clamp(20px,2vw,28px);font-weight:800;color:var(--sun);line-height:1.3}
+#recapBox p{font-size:clamp(18px,1.8vw,24px);line-height:1.45;margin:8px 0 0}
 </style>
 </head>
 <body>
 <div class="page">
 <header class="top">
   <div><a class="brand" href="/">Burst</a><div id="sub"><h1>The party screen</h1></div></div>
-  <div><span id="roomButtons" hidden><button class="quiet" id="skip">Skip this player</button> <button class="quiet" id="close">Close the room</button></span><button class="quiet" id="mute"></button></div>
+  <div><span id="roomButtons" hidden><button class="quiet" id="recap">Say the party recap</button> <button class="quiet" id="skip">Skip this player</button> <button class="quiet" id="close">Close the room</button></span><button class="quiet" id="mute"></button></div>
 </header>
 <div class="cols">
 <div class="left">
   <div class="stage"><span class="live"><i></i>LIVE PAGE</span><iframe id="tree" sandbox="allow-scripts" src="/tree/" title="the live page being decorated"></iframe><div class="hello" id="hello" hidden></div></div>
   <div class="under">
-    <section class="card" id="statusBox"><div class="big" id="status">...</div><div id="lastLine"></div><small id="roomInfo"></small></section>
+    <section class="card" id="statusBox"><div class="big" id="status">...</div><div id="lastLine"></div><p id="said" aria-live="polite" hidden></p><small id="roomInfo"></small></section>
     <section class="card" id="mapBox" hidden>
       <div class="label">Where everyone is</div>
       <svg id="map" viewBox="0 0 720 290" role="img" aria-label="a map of the world with a light for each player"></svg>
@@ -66,6 +69,7 @@
     </section>
   </div>
   <div class="card" id="lastBox" hidden></div>
+  <section class="card" id="recapBox" aria-live="polite" hidden></section>
 </div>
 <div class="right">
   <section class="card" id="closed" hidden>
@@ -198,6 +202,55 @@ function drawHello(w) {
   $('hello').innerHTML = h + '</div>';
   if (w.t !== greeted) { greeted = w.t; $('hello').classList.remove('pop'); void $('hello').offsetWidth; $('hello').classList.add('pop'); if (seenOnce) sound('turn'); }
 }
+// The big screen talks (Deepgram makes the voice, through the Keeper): each guest who walks in, each wish,
+// each result. The words are written under the status too, sound or no sound, for anyone who cannot hear
+// them. While the sound is off only the words are asked for (checked again just before asking), so a muted
+// screen costs nothing. Old news is never read out later.
+// heardOf: the moments already said (or already on the screen when it opened). Polls may come back out of
+// order, so a moment is said once, whatever answer arrives last. voiceGen goes up when the party ends or the
+// screen loses the host: a line asked for before that is never shown or played after it.
+let heardOf = null, talking = Promise.resolve(), voiceOn = false, voiceGen = 0;
+function caption(text) { $('said').hidden = !text; $('said').textContent = text ? '🔊 ' + text : ''; }
+function voiceStops() { voiceGen++; hush(); heardOf = null; caption(''); $('recapBox').hidden = true; }
+function sayIt(about, t) {
+  const gen = voiceGen;
+  talking = talking.then(async () => {
+    if (gen !== voiceGen) return;
+    let r;
+    try { r = await call('/api/host/say', {about: about, t: t, quiet: !voiceOn || !canHear()}); } catch (e) { return; }
+    if (gen !== voiceGen || !r.ok || !r.data.text) return;
+    caption(r.data.text);
+    await hear(r.data.audio);
+  });
+}
+function voiceFor(v) {
+  voiceOn = !!v.voice;
+  const now = {welcome: v.welcome ? v.welcome.t : 0,
+               last: v.last && (v.last.kind === 'hit' || v.last.kind === 'burst') ? v.last.t : 0,
+               building: v.status === 'working' && v.building ? v.building.t : 0};
+  const fresh = heardOf !== null;
+  heardOf = heardOf || new Set();
+  for (const k of ['welcome', 'last', 'building'])
+    if (now[k] && !heardOf.has(k + now[k])) { heardOf.add(k + now[k]); if (fresh) sayIt(k, now[k]); }
+}
+// The recap: who came and from where, the wishes, the bursts and the rewinds, said out loud and written out.
+$('recap').onclick = () => {
+  $('recap').disabled = true;
+  const gen = voiceGen;
+  talking = talking.then(async () => {
+    try {
+      if (gen !== voiceGen) return;
+      const r = await call('/api/host/say', {about: 'recap', quiet: !voiceOn || !canHear()});
+      if (gen !== voiceGen) return;
+      $('recapBox').hidden = false;
+      $('recapBox').innerHTML = r.ok && r.data.text
+        ? '<div class="label">The party so far</div><p>' + esc(r.data.text) + '</p>' + (r.data.why ? '<p><small>' + esc(r.data.why) + '</small></p>' : '')
+        : '<p><small>' + esc((r.data && r.data.error) || 'That did not work. Try again.') + '</small></p>';
+      if (r.ok) await hear(r.data.audio);
+    } catch (e) { /* the next press tries again */ }
+    finally { $('recap').disabled = false; }
+  });
+};
 $('skip').onclick = async () => { $('skip').disabled = true; try { await call('/api/host/skip', true); await tick(); } catch (e) {} finally { $('skip').disabled = false; } };
 $('close').onclick = async () => { if (confirm('Close the room for everyone?')) { await call('/api/host/close', true); tick(); } };
 
@@ -287,6 +340,7 @@ async function tick() {
     const offer = !!r.data.signin;
     $('signin').hidden = !offer; $('denied').hidden = offer && !key; $('closed').hidden = true; $('opened').hidden = true;
     $('bookBox').hidden = true; $('playersBox').hidden = true; $('roomButtons').hidden = true; $('mapBox').hidden = true; drawHello(null);
+    voiceStops();
     $('status').textContent = offer ? 'Sign in to host' : 'Host link needed'; return;
   }
   if (!r.ok) return;                  // one bad answer from the network changes nothing on the screen
@@ -298,6 +352,7 @@ async function tick() {
   $('closed').hidden = !!v.open; $('opened').hidden = !v.open; $('playersBox').hidden = !v.open; $('roomButtons').hidden = !v.open;
   // The party's page comes off the Tree in the background. Look again in 20 s, unless a new room has opened by then.
   if (!v.open && seenOnce) { invite = ''; clearTimeout(backTimer); backTimer = setTimeout(() => { if (!invite) $('tree').src = '/tree/?t=' + Date.now(); }, 20000); }
+  if (!v.open) { voiceStops(); }
   if (!v.open) { $('status').textContent = v.ai_resting ? 'The house is playing alone (the AI is resting)' : 'The AI is playing alone'; $('sub').innerHTML = '<h1>The party screen</h1>'; $('roomInfo').textContent = ''; drawLast(null); $('mapBox').hidden = true; seenOnce = false; lastSeen = 0; return; }
   $('where').textContent = location.host + '/play'; $('code').textContent = v.code;
   // The invite link carries the room code after the #, so a friend only has to type a name.
@@ -313,6 +368,7 @@ async function tick() {
   $('roomInfo').textContent = v.wishes_left + ' wishes left · closes in ' + v.minutes_left + ' min';
   drawLast(v.last);
   drawMap(v);
+  voiceFor(v);
   // The live view is loaded again only when a turn has finished and the Tree is clean (v.stuck is false).
   // After a rewind that did not work, the old picture stays until a rewind does.
   if (v.last && v.last.t !== lastSeen) {

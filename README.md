@@ -42,6 +42,20 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 
 ![The host screen during a birthday party](docs/birthday-host.jpg)
 
+## The voice (Deepgram)
+
+A party screen is hard for some guests: small text across a room, a phone keyboard, tired eyes. So Burst talks and listens, with Deepgram through the Sprites connector:
+
+- **The big screen speaks.** It greets each guest ("Ben is back! Last time, on 28 Dec 2026, Ben brought a snowman."), says each wish while it is built ("Ada from Pune wishes for falling snow!") and how it ended ("Boom! Ada's wish burst the page. Ada wins the round! The whole computer went back in time in 3 seconds."). Every line is also written on the screen as a big caption, sound or no sound, for anyone who cannot hear it.
+- **Say your wish.** On their turn, a guest can tap the microphone and say the wish instead of typing it. The words come back into the wish box to check and change. Nothing goes onto the page by voice alone.
+- **The party recap.** One button on the host screen says the party so far: who came and from where, how many wishes, who burst it, and how fast the Tree's Sprite went back in time. It is made from the Keeper's own score, with no AI.
+
+The voice is Deepgram's newest, Flux TTS (`/v2/speak`, the featured voice `flux-sienna-en`); the ear is Nova-3 (`/v1/listen`). Both go through the connector, so the Deepgram key is never on a Sprite.
+
+What it costs, and who can make it work: only the host screen (signed in, or opened with the host's secret link) can make Burst speak, and only the guest whose turn it is can send a recording. The Keeper checks that before it takes in the recording, so nobody else can make it take in a big upload, and it takes in two at most at once. The public page cannot reach either. While its sound is off, the screen asks for the words only, which cost nothing. Each line is made from what the room knows (no screen can make it say other words), and a line is paid for once per party. A guest gets 12 recordings a party (counted by name), a party 80 recordings and 8,000 spoken characters, and a day has a budget of 25,000 spoken characters, 200 recordings and 20 minutes of listening. Before a recording is sent, it is counted at the longest a phone's recording of that size could be; afterwards the count is put right with what Deepgram heard. (A strange recording made by hand could go past the day's budget once: one that lasts over 30 seconds, or that Deepgram is too slow to hear, closes the day's listening.) When Deepgram says no (no credit, too many calls), the voice rests for 15 minutes and the party carries on in text.
+
+What it keeps: Burst keeps no recording, ever, and writes no words that were said or heard into its logs. A spoken line stays in the Keeper's memory for the party only, and is gone when the party ends or the guest book is wiped. What Deepgram itself keeps is Deepgram's rules; Burst leaves Deepgram's model-improvement setting (`mip_opt_out`) at its default, because Deepgram says turning it off changes the price. Guests are told on the join page that the big screen may say their name, their city and their wish, and that the voice is Deepgram's.
+
 ## Why this needs Sprites
 
 - **Whole-computer rewind.** The AI may write files and run commands, not only HTML. A checkpoint puts the whole machine back. A fingerprint of the page's files proves each rewind. The self-test also leaves a file outside the page's folder, and checks that the rewind takes it away.
@@ -69,6 +83,7 @@ When no party is on, the AI plays alone on a Christmas tree, one decoration ever
 | `keeper/guests.py` | The guest book: who came, who they are, what they brought |
 | `keeper/memory.py` | The Pinecone memory: one shelf for decorations, one for the guest book (wiped with it), one for test guests |
 | `keeper/signin.py` | The host's WorkOS sign-in, with PKCE, so no WorkOS secret is stored anywhere |
+| `keeper/voice.py` | The voice, through the Deepgram connector: the big screen speaks, a guest's spoken wish becomes words, with caps and a day's budget |
 | `keeper/proc.py` | Tells whether a test that set real files aside is still running (its number and its start time) |
 | `keeper/*test.py` | Tests that run on the real Sprites, with the real AI when it can be reached. `selftest.py` breaks the page on purpose. `wipetest.py` runs anywhere, with a pretend Pinecone |
 | `scripts/` | Small `curl` scripts that drive Sprites through the Sprites API |

@@ -20,6 +20,7 @@ import guests
 import memory
 import places
 import turn
+import voice
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
@@ -38,6 +39,11 @@ MAX_HINTS = 240          # questions one party may ask the memory (3 per wish)
 MAX_WISHES = 80          # a cap on what one party can spend on the AI
 WISH_CHARS = 200
 AWAY_AFTER = 15          # seconds without a sign of life before a player is skipped
+MAX_LISTENS = 80         # wishes one party may say out loud instead of typing (Deepgram costs money)
+MAX_LISTENS_EACH = 12    # the same for one guest (counted by name, so joining again does not start over)
+LISTEN_GAP = 2           # seconds between two recordings from one guest
+MAX_SPOKEN = 8000        # characters the big screen may have Deepgram say in one party (a line said again is free)
+RECAP_WISH = 60          # how much of a wish the spoken recap repeats
 
 LOCK = threading.RLock()
 bad_joins = {}           # who sent wrong codes, and when
@@ -112,7 +118,9 @@ def current():
         if room and room.get("open") and time.time() >= room["closes"]:
             close_room()
             room = load()
-        return room if is_open(room) else None
+        room = room if is_open(room) else None
+        voice.party(room["opened"] if room else None)     # a party closed anywhere is forgotten by the voice too
+        return room
 
 
 def recover():
@@ -152,9 +160,11 @@ def forget(hit_list=True):
         room = load()
         if room:
             room.pop("welcome", None)
+            room.pop("ears", None)     # the names the voice counted recordings by
             if not is_open(room):
                 room["players"], room["last"], room["building"] = [], None, None
             save(room)
+        voice.forget()             # and no spoken line with a guest's name is kept, nor one made from before now
     if hit_list:
         threading.Thread(target=run_turn, args=("--forget",), daemon=True).start()
 
@@ -207,7 +217,9 @@ def close_room():
             # A closed room keeps nothing about its guests. The guest book is the only memory.
             room["players"], room["last"], room["building"], room["status"] = [], None, None, "idle"
             room.pop("welcome", None)
+            room.pop("ears", None)
             save(room)
+            voice.forget()             # nor any line the big screen said about them
             if was_open:
                 # The party's page comes off the Tree, without making the host wait. A dressed party gets the
                 # Christmas tree back. A plain one ends its round: nobody else adds to a party's page.
@@ -334,7 +346,12 @@ def describe(room, me=None):
                         "turn": bool(current and current["id"] == p["id"])} for p in room["players"]],
            "memory": bool(memory.base()), "sign": room.get("sign", "Merry Christmas"), "picture": room.get("picture", ""),
            "wishes_left": MAX_WISHES - room["wishes_used"], "ai_resting": ai_resting(),
-           "minutes_left": max(0, int((room["closes"] - time.time()) / 60))}
+           "minutes_left": max(0, int((room["closes"] - time.time()) / 60)),
+           "voice": voice.ready()}
+    if me:
+        # This guest may say a wish out loud instead of typing it
+        out["ear"] = (voice.can_listen() and ears(room, me).get("n", 0) < MAX_LISTENS_EACH
+                      and room.get("listens", 0) < MAX_LISTENS)
     out.update(game())
     return out
 
@@ -485,3 +502,188 @@ def play(player_id, name, text, city="", opened=None):
         last["why"] = "Something went wrong on the Keeper. Try again."
         print("party turn failed:", repr(e)[:200], flush=True)
     write_down(opened, name, last, player_id)
+
+
+# ---- the voice ----------------------------------------------------------
+# The big screen says what happens, for the guests who cannot read the screen well, and a guest may say a
+# wish instead of typing it. Every line is made here from what the room knows: no screen and no guest can
+# make the voice say words of their own choosing, except the wish they typed or said, which is on the screen anyway.
+
+def found_city(room, name):
+    """The town of the player with this name, only if it was found on the map (never raw typing)."""
+    p = next((p for p in room.get("players", []) if p["name"] == name), None)
+    return p.get("city", "") if p and p.get("place") else ""
+
+
+def bare(text, most=WISH_CHARS):
+    """A wish as it is said aloud: no full stop at the end, not too long, cut at a word."""
+    text = " ".join((text or "").split()).rstrip(".!?;:, ")
+    if len(text) > most:
+        text = text[:most].rsplit(" ", 1)[0] + "..."
+    return text
+
+
+def same_moment(a, b):
+    try:
+        return abs(float(a) - float(b)) < 0.001
+    except (TypeError, ValueError):
+        return False
+
+
+def line(about, t):
+    """What the big screen says about one moment of the party: a guest walking in ("welcome"), a wish being
+    built ("building"), or how it ended ("last"). `t` names the moment, so an old one is never said again
+    once it has passed. Raises Refused when there is nothing to say about it."""
+    with LOCK:
+        room = current()
+        if not room:
+            raise Refused("No party is on.")
+        if about == "welcome":
+            w = room.get("welcome")
+            if not w or time.time() - w["t"] >= 45 or not same_moment(w["t"], t):
+                raise Refused("Nothing to say.")
+            if w.get("back"):
+                then = (" brought %s." % bare(w["last_wish"])) if w.get("last_wish") else (" came to %s." % bare(w.get("last_party")))
+                return "%s is back! Last time, on %s, %s%s" % (w["name"], w.get("last_day", "an earlier day"), w["name"], then)
+            city = found_city(room, w["name"])
+            return "Say hello to %s%s!" % (w["name"], ", from " + city if city else "")
+        if about == "building":
+            b = room.get("building")
+            if room["status"] != "working" or not b or not same_moment(b["t"], t):
+                raise Refused("Nothing to say.")
+            city = found_city(room, b["player"])
+            return "%s%s wishes for %s!" % (b["player"], " from " + city if city else "", bare(b["wish"]))
+        if about == "last":
+            last = room.get("last")
+            if not last or last.get("kind") not in ("hit", "burst") or not same_moment(last["t"], t):
+                raise Refused("Nothing to say.")
+            if last["kind"] == "hit":
+                return "It held! That was hit number %s." % last.get("hit", "")
+            back = ("The rewind did not work this time." if last.get("restored") is False else
+                    "The whole computer went back in time in %d seconds." % max(1, round(last["restore_s"]))
+                    if last.get("restore_s") else "The whole computer went back in time.")
+            return "Boom! %s's wish burst the page. %s wins the round! %s" % (last["player"], last["player"], back)
+    raise Refused("Nothing to say.")
+
+
+def joined(words):
+    words = [w for w in words if w]
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1] if words else ""
+
+
+def recap():
+    """The party so far, as the big screen says it: who came and from where, the wishes, the bursts, and
+    the rewinds of the Tree's Sprite. Made from the Keeper's own score, with no AI."""
+    with LOCK:
+        room = current()
+        if not room:
+            raise Refused("No party is on.")
+        players = [dict(p) for p in room["players"]]
+        sign, opened = room.get("sign", "Merry Christmas"), room["opened"]
+        cities = []
+        for p in players:
+            c = found_city(room, p["name"])
+            if c and c not in cities:
+                cities.append(c)
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(opened))
+    try:
+        events = json.load(open(STATE, encoding="utf-8"))["events"]
+    except Exception:
+        events = []
+    # This party's turns only: by its guests, since it opened. A turn whose player left is still counted, and
+    # so is one whose name the host's wipe took off (it has no name or wish to say any more).
+    mine = [e for e in events if turn.guest_turn(e) and e.get("kind") != "note" and e.get("t", "") >= since]
+    held = [e for e in mine if e.get("ok")]
+    bursts = [e for e in mine if not e.get("ok")]
+    say = ["What a party! %s!" % bare(sign)]
+    if not players:
+        say.append("Nobody has joined yet. Scan the code to come in!")
+    else:
+        say.append("%d %s came%s." % (len(players), "friend" if len(players) == 1 else "friends",
+                                      ", from " + joined(cities[:5]) if cities else ""))
+    if not mine:
+        say.append("Nobody has made a wish yet. Who goes first?")
+    else:
+        say.append("You made %d %s. The page held %d of them%s." % (
+            len(mine), "wish" if len(mine) == 1 else "wishes", len(held),
+            ", and never burst" if not bursts else " and burst %s" % ("once" if len(bursts) == 1 else "twice" if len(bursts) == 2 else "%d times" % len(bursts))))
+        who = [e for e in bursts if e.get("player") and e.get("wish")][:3]
+        whom = ["%s burst it, asking for %s." % (e["player"], bare(e["wish"], RECAP_WISH)) for e in who]
+        say.extend(whom)
+        secs = [float(e["restore_s"]) for e in bursts if e.get("restore_s") and e.get("restored") is not False]
+        if secs:
+            say.append("%s, the whole computer went back in time, in about %d seconds." % (
+                "Each time" if len(secs) > 1 else "Then", max(1, round(sum(secs) / len(secs)))))
+        failed = len([e for e in bursts if e.get("restored") is False and not e.get("rewinding")])
+        if failed:
+            say.append("Once, the rewind did not work." if failed == 1 else "%d rewinds did not work." % failed)
+    if players:
+        say.append("Thank you for coming, %s!" % joined([p["name"] for p in players][:8]))
+    # One line at most: who burst it goes first, from the last, when the party was long.
+    while len(" ".join(say)) > voice.LINE_CHARS and whom:
+        say.remove(whom.pop())
+    return " ".join(say)
+
+
+def ears(room, me):
+    """How often this guest has said a wish at this party. Kept by name, so joining again starts nothing over."""
+    return room.get("ears", {}).get(me.get("book", me["name"]).lower(), {})
+
+
+def ear_check(room, token):
+    """The guest with this token, if they may send a recording now. Raises Refused with the reason."""
+    if not is_open(room):
+        raise Refused("The room is closed.")
+    me = next((p for p in room["players"] if p["id"] == token), None)
+    if not me:
+        raise Refused("You are not in this room.")
+    current = whose_turn(room) if room["status"] == "idle" else None
+    if not current or current["id"] != me["id"]:
+        raise Refused("It is not your turn.")
+    mine = ears(room, me)
+    if mine.get("n", 0) >= MAX_LISTENS_EACH or room.get("listens", 0) >= MAX_LISTENS:
+        raise Refused("That is enough talking for this party. Type your wish instead.")
+    if time.time() - mine.get("t", 0) < LISTEN_GAP:
+        raise Refused("One moment, then try again.")
+    return me
+
+
+def may_listen(token):
+    """Asked before a recording is even read, so a stranger cannot make the Keeper take in big uploads."""
+    with LOCK:
+        ear_check(load(), token)
+
+
+def spoke(n):
+    """The big screen is about to have Deepgram say n new characters: one party may only say so much."""
+    with LOCK:
+        room = load()
+        if not is_open(room):
+            raise voice.Quiet("No party is on.")
+        if room.get("spoken", 0) + n > MAX_SPOKEN:
+            raise voice.Quiet("The voice has said enough for this party.")
+        room["spoken"] = room.get("spoken", 0) + n
+        save(room)
+
+
+def listen(token, audio, kind):
+    """The player whose turn it is says their wish. The words come back to their phone to check, never
+    straight onto the page. Each party and each guest may do this only so often: Deepgram costs money."""
+    try:
+        voice.usable(audio, kind)              # a recording Burst cannot use is refused before anything is counted
+    except voice.Quiet as q:
+        raise Refused(str(q))
+    with LOCK:
+        room = load()
+        me = ear_check(room, token)
+        now = time.time()
+        key = me.get("book", me["name"]).lower()
+        mine = room.setdefault("ears", {}).setdefault(key, {})
+        mine["n"], mine["t"] = mine.get("n", 0) + 1, now
+        room["listens"] = room.get("listens", 0) + 1
+        me["seen"] = now
+        save(room)
+    try:
+        return voice.listen(audio, kind)[:WISH_CHARS]
+    except voice.Quiet as q:
+        raise Refused(str(q))

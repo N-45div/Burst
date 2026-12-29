@@ -1,9 +1,11 @@
-// Sounds made by the browser itself. No audio files, nothing to download.
+// Sounds made by the browser itself. No audio files, nothing to download. The one exception is the
+// big screen's voice (hear, below): those lines come from the Keeper, which has Deepgram make them.
 // A browser stays silent until the person has tapped or pressed something on the page. That is the browser's rule.
 let audio = null;
 let muted = localStorage.getItem('burst_mute') === '1';
 const soundLog = [];                 // every sound that was asked for, so a test can see the right one came
 let muteButton = null;
+let voiceNow = null;                 // the spoken line playing now, so the mute button can stop it
 
 function soundLabel() {
   if (!muteButton) return;
@@ -24,6 +26,7 @@ function soundButton(button) {
   button.onclick = () => {
     muted = !muted;
     localStorage.setItem('burst_mute', muted ? '1' : '0');
+    if (muted) hush();
     wakeSound();
     if (!muted) setTimeout(() => sound('hit'), 150);      // so the person hears that it works
   };
@@ -49,6 +52,35 @@ function hiss(start, len, loud) {
   src.buffer = buf; gain.gain.value = loud;
   src.connect(gain).connect(audio.destination);
   src.start(start);
+}
+
+// Stops the spoken line playing now, if one is.
+function hush() { if (voiceNow) { try { voiceNow.stop(); } catch (e) { /* it had just ended */ } } }
+
+// True when a sound would be heard: not muted, and the browser has let the page make sound.
+function canHear() { return !muted && !!audio && audio.state === 'running'; }
+
+// One spoken line from the voice (an MP3, as base64). Plays through the same sound as the chimes, and the
+// mute button stops it at once. Resolves when the line has been said, so lines never talk over each other.
+async function hear(b64) {
+  soundLog.push('voice');
+  if (!canHear() || !b64) return;
+  try {
+    const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    // The form with callbacks: every browser with Web Audio knows it, and older Safari knows only that one.
+    const buf = await new Promise((ok, no) => {
+      const p = audio.decodeAudioData(bytes.buffer, ok, no);
+      if (p && p.catch) p.catch(() => {});
+    });
+    if (!canHear()) return;                             // the sound went off while the line was being read
+    await new Promise(done => {
+      const src = audio.createBufferSource();
+      src.buffer = buf; src.connect(audio.destination); src.onended = done;
+      voiceNow = src; src.start();
+      setTimeout(done, buf.duration * 1000 + 800);      // never wait forever for an "ended" that does not come
+    });
+  } catch (e) { /* a line that cannot be played is skipped: the caption is still on the screen */ }
+  voiceNow = null;
 }
 
 // kind is 'hit', 'miss', 'burst' or 'turn'.

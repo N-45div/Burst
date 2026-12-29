@@ -29,6 +29,8 @@ button.quiet.wide{font-family:inherit;font-size:17px;min-height:52px}
 #hintOut{margin:0}
 #hintOut:has(small:empty){display:none}
 #lastBox{font-size:17px}
+#talk{font-size:20px;font-weight:800;min-height:60px}
+#talk.on{background:var(--coral);color:#fff;border-color:var(--coral)}
 #roomInfo{display:block;margin-top:10px}
 </style>
 </head>
@@ -46,7 +48,7 @@ button.quiet.wide{font-family:inherit;font-size:17px;min-height:52px}
   <div class="field"><label for="name">Your first name</label><input id="name" maxlength="16" autocomplete="off"></div>
   <div class="field"><label for="who">Who are you to them?</label><input id="who" placeholder="Granddaughter, neighbour..." maxlength="24" autocomplete="off"></div>
   <div class="field"><label for="city">Your city, if you like</label><input id="city" placeholder="For the party map" maxlength="30" autocomplete="off"></div>
-  <small>First name and city only. Never your address. The party's guest book remembers you for next time. Your name is shown only to the people in the room. What you ask for goes on the party page, which anyone can watch.</small>
+  <small>First name and city only. Never your address. The party's guest book remembers you for next time. Your name is shown only to the people in the room, and the big screen may say your name, your city and your wish out loud, now and when you come back (Deepgram makes the voice). What you ask for goes on the party page, which anyone can watch.</small>
   <button id="join" class="wide">Join the party</button>
   <p class="err" id="doorErr"></p>
   <p class="muted">Take turns telling the AI one thing to add. Nobody knows how much the page can take. Whoever makes it burst wins the round.</p>
@@ -59,6 +61,8 @@ button.quiet.wide{font-family:inherit;font-size:17px;min-height:52px}
   <div id="wishBox" hidden>
     <label for="wish">Your wish</label>
     <textarea id="wish" maxlength="200" placeholder="A disco ball, a marching band, falling snow..."></textarea>
+    <button class="quiet wide" id="talk" type="button" hidden>🎤 Say it instead of typing</button>
+    <small id="talkNote" hidden>Tap, say your wish, tap again. Your voice goes to Deepgram to become words, and you check them before sending. Burst keeps no recording.</small>
     <div class="ideas" id="ideas"><button class="quiet" type="button">balloons</button><button class="quiet" type="button">a dancing cat</button><button class="quiet" type="button">fireworks</button></div>
     <button id="hit" class="go wide">Send my wish</button>
     <button class="quiet wide" id="ask">Ask the memory first</button>
@@ -129,6 +133,70 @@ $('ask').onclick = async () => {
     ' held. Closest: ' + m.like.map(x => x.name + ' (' + x.outcome + ')').join(', ') + '.';
 };
 
+// Say the wish instead of typing it: for a grandparent, or anyone who finds a phone keyboard hard.
+// Tap to start, tap to stop (it stops by itself after 8 seconds). The words come back into the wish box,
+// so the guest sees them and can change them before sending. Nothing goes on the page by voice alone.
+const canRecord = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+// turnNo goes up whenever this guest's turn ends (or the room closes): a recording from an older turn is thrown
+// away at every step, never sent, and its answer or error is never shown.
+let rec = null, recTimer = 0, hearing = false, asking = false, onMyTurn = false, turnNo = 0;
+function talkLabel() {
+  $('talk').classList.toggle('on', !!rec);
+  $('talk').disabled = hearing || asking;
+  $('talk').textContent = rec ? '■ Tap to stop. I am listening...' : hearing ? 'Turning your voice into words...' : '🎤 Say it instead of typing';
+}
+function turnEnds() {
+  if (onMyTurn) { turnNo++; $('wishErr').textContent = ''; }
+  onMyTurn = false;
+  if (rec && rec.state === 'recording') rec.stop();
+}
+function pickKind() {
+  for (const k of ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm'])
+    if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(k)) return k;
+  return '';
+}
+const asBase64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(String(f.result).split(',')[1] || ''); f.onerror = no; f.readAsDataURL(blob); });
+const letGo = stream => stream.getTracks().forEach(t => t.stop());
+$('talk').onclick = async () => {
+  if (rec) { if (rec.state === 'recording') rec.stop(); return; }
+  if (hearing || asking) return;                         // a second tap while the phone asks for the microphone does nothing
+  const mine = turnNo;
+  $('wishErr').textContent = '';
+  asking = true; talkLabel();
+  // A phone may never answer if its question about the microphone is ignored: after 20 s Burst stops waiting.
+  let stream, late = false;
+  const got = navigator.mediaDevices.getUserMedia({audio: true});
+  got.then(st => { if (late) letGo(st); }, () => {});
+  try { stream = await Promise.race([got, new Promise((_, no) => setTimeout(() => no(new Error('slow')), 20000))]); }
+  catch (e) { late = true; asking = false; talkLabel();
+              if (mine === turnNo) $('wishErr').textContent = 'The phone did not let Burst use the microphone. You can type your wish instead.';
+              return; }
+  asking = false;
+  if (mine !== turnNo || !onMyTurn) { letGo(stream); talkLabel(); return; }   // the turn passed while the phone asked
+  const kind = pickKind(), parts = [];
+  try {
+    rec = new MediaRecorder(stream, Object.assign({audioBitsPerSecond: 32000}, kind ? {mimeType: kind} : {}));
+    rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
+    rec.onstop = async () => {
+      clearTimeout(recTimer);
+      letGo(stream);                                     // the microphone is let go at once
+      const type = (rec && rec.mimeType) || kind || 'audio/webm';
+      rec = null;
+      if (mine !== turnNo) { talkLabel(); return; }      // the turn passed: the recording is thrown away, never sent
+      hearing = true; talkLabel();
+      try {
+        const r = await call('/api/listen', {audio: await asBase64(new Blob(parts, {type: type})), type: type});
+        if (mine !== turnNo) {}                          // the turn passed while it was heard: nothing to show
+        else if (!r.ok) $('wishErr').textContent = r.data.error || 'That did not work. You can type your wish instead.';
+        else { $('wish').value = r.data.text; $('wish').focus(); $('hintOut').firstChild.textContent = 'Is that right? Change it if you like, then press Send my wish.'; }
+      } catch (e) { if (mine === turnNo) $('wishErr').textContent = 'No connection. Try again.'; }
+      hearing = false; talkLabel();
+    };
+    rec.start();
+  } catch (e) { letGo(stream); rec = null; talkLabel(); $('wishErr').textContent = 'This phone cannot record here. You can type your wish instead.'; return; }
+  talkLabel();
+  recTimer = setTimeout(() => { if (rec && rec.state === 'recording') rec.stop(); }, 8000);
+};
 // An idea button puts its words in the wish box. The player can still change them.
 $('ideas').onclick = e => { const b = e.target.closest('button'); if (b) { $('wish').value = b.textContent; $('wish').focus(); } };
 // One row in the list of players: a coloured dot with their first letter, who they are, and a short note.
@@ -193,8 +261,11 @@ function draw(v) {
   else status = 'Waiting for players...';
   $('status').textContent = status;
   const mine = !!(v.your_turn && v.status === 'idle');
+  if (mine) onMyTurn = true; else turnEnds();              // the turn passed: stop listening, send nothing
   $('statusHelp').textContent = v.ai_resting ? 'Ask for anything. The AI is resting, so the house builds it from its party box.' : 'Ask for anything. The AI builds it on the page.';
   $('wishBox').hidden = !mine; $('statusHelp').hidden = !mine; $('statusBox').classList.toggle('mine', mine);
+  const talk = mine && canRecord && !!v.ear;
+  $('talk').hidden = !talk && !rec && !hearing; $('talkNote').hidden = $('talk').hidden;
   $('ask').hidden = !v.memory;
   $('players').innerHTML = v.players.map((p, i) => playerRow(p, i, v.you)).join('');
   $('roomInfo').textContent = v.wishes_left + ' wishes left · room closes in ' + v.minutes_left + ' min';
@@ -209,11 +280,17 @@ function draw(v) {
   if (peeking) drawPeek();
 }
 
+// Polls can come back out of order on a slow phone: only an answer newer than the last one drawn is drawn,
+// so a late "not your turn" can never stop a guest's recording while it is still their turn.
+let pollNo = 0, drawnNo = 0;
 async function tick() {
   if (!token) { $('door').hidden = false; $('game').hidden = true; return; }
+  const no = ++pollNo;
   try {
     const r = await call('/api/room');
-    if (r.status === 401) { token = null; localStorage.removeItem('burst_token'); $('door').hidden = false; $('game').hidden = true;
+    if (no < drawnNo) return;
+    drawnNo = no;
+    if (r.status === 401) { turnEnds(); token = null; localStorage.removeItem('burst_token'); $('door').hidden = false; $('game').hidden = true;
                             $('doorErr').textContent = seenOnce ? 'That room has closed. Ask your host for a new code.' : '';
                             if (seenOnce) $('code').value = ''; seenOnce = false; return; }
     if (r.ok) draw(r.data);
