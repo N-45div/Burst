@@ -6,7 +6,7 @@ Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (
 
 > Work in progress. This README says what works today. The full notes, day by day, are in [PLAN.md](PLAN.md).
 
-**Demo:** the two pages are still private while Burst is being tested, so there is no public address yet. This line gets the address when they open. Until then, the pictures and the tests in this repository show what it does.
+**Demo:** https://burst-keeper-bizim.sprites.app. The Keeper's page is public; the Tree it shows stays private, and the Keeper passes its page on. The host screen (`/host`) needs the host's WorkOS sign-in or the secret host link.
 
 ## How a party works
 
@@ -109,7 +109,7 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 - Wrong room codes are counted for each caller only if the proxy in front tells the Keeper who is calling (the `Fly-Client-IP` header). That has not been checked on a public page yet. Without it there is one shared limit.
 - A wish that is still being built at the moment a party runs out of time is not written in the guest book.
 - Pinecone answers by meaning, so a question always gets its closest few moments, even when none is a good match.
-- The host sign-in was tested with a stand-in WorkOS on the Keeper, which checks the PKCE secret the way WorkOS does. A sign-in through the real WorkOS needs the pages to be public first.
+- The host sign-in was tested with a stand-in WorkOS on the Keeper, which checks the PKCE secret the way WorkOS does, and then once for real: on 29 Dec the owner signed in through the real WorkOS (staging, with Google) and landed on the host screen. The real WorkOS took the code trade with no secret, as its reference says. Self sign-up is now off in WorkOS.
 - While a sign-in test runs, the real sign-in settings are set aside, so the host signs in with the secret link for those two minutes. The same link is the way in if someone floods the sign-in.
 - The per-caller sign-in limit needs Fly's proxy to say who is calling (`Fly-Client-IP`). Without it, only the shared backstop of 600 a minute is left.
 
