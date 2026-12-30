@@ -53,7 +53,7 @@ SHOPS = {"sweet": {"bakery": "a bakery", "pastry": "a cake shop", "confectionery
 # Words on a taste card that a baker must know about.
 FOODS = taste.FOODS
 
-EATEN = "[\U0001F32D-\U0001F330\U0001F33D\U0001F344-\U0001F37F\U0001F950-\U0001F96F\U0001F9C0-\U0001F9CB\U0001FAD0-\U0001FADC]"       # pictures of things to eat and drink
+EATEN = "[\U0001F383\U0001F336\U0001F32D-\U0001F330\U0001F33D\U0001F344-\U0001F37F\U0001F950-\U0001F96F\U0001F9C0-\U0001F9CB\U0001FAD0-\U0001FADC]"       # pictures of things to eat and drink
 
 LOCK = threading.RLock()        # one plan at a time: the host's
 MAP_LOCK = threading.Lock()     # one question to the map at a time
@@ -353,9 +353,9 @@ def words(gift, card):
         return "Hello! I am looking for %s, for %s. I can pay up to {LIMIT}. Do you have one?" % (thing(gift), gift["name"]), []
     avoid = [a for a in dict.fromkeys(card["avoid"] + gift.get("avoid", []))            # the card, and what the chore itself said ("no nuts please")
              if gifts.thing(a)[0] not in gifts.KINDS and not re.search(r"\b(?:gift|present)s?\b", a, re.I)]
-    foods = [a for a in avoid if re.search(FOODS, a, re.I) or any(re.search(EATEN, x) for x in housekit.read(a)[0])]
+    foods = [a for a in avoid if re.search(FOODS, a, re.I) or re.search(r"\b(?:fish|crab|chicken)\b", a, re.I) or any(re.search(EATEN, x) for x in housekit.read(a)[0])]       # "no chicken" is a food, "no chickens" may be a fear: the host is asked
     return "Hello! I would like %s, for %s. I can pay up to {LIMIT}. %sCan you make it?" % (
-        thing(gift), gift["name"], "Please, no %s. " % " and no ".join(foods) if foods else ""), [a for a in avoid if a not in foods and not housekit.read(a)[0]]
+        thing(gift), gift["name"], "Please, no %s. " % " and no ".join(foods) if foods else ""), [a for a in avoid if a not in foods and (not housekit.read(a)[0] or re.search(r"\b(?:crab|chicken)s\b", a, re.I))]
 
 
 def open_gift(gid, mine):
@@ -371,7 +371,7 @@ def choose(gift, mine, city=None):
     group, typed = "toy" if gift["kind"] == "pet" else "sweet", bool(mine and city)
     city = str(city)[:60] if typed else card["city"]
     say, unsaid = words(gift, card)
-    p = {"status": "city", "city": "", "shops": [], "money": "", "limits": [], "limit": 0, "words": say, "unsaid": unsaid, "odd": [o for o in gift.get("odd", []) if o not in say.lower()] if gift["kind"] != "pet" else [], "why": ""}
+    p = {"status": "city", "city": "", "shops": [], "money": "", "limits": [], "limit": 0, "words": say, "unsaid": unsaid, "odd": [o for o in gift.get("odd", []) if o not in say.lower().split("{limit}")[1]] if gift["kind"] != "pet" else [], "wrote": gift.get("wrote", []) if gift["kind"] != "pet" else [], "why": ""}
     spot = find(city) if city else None
     if not spot or spot["lat"] is None:
         p["why"] = ("I cannot find “%s” on my map. Try the nearest big city." % tidy(city)[:40]) if city else ""
@@ -470,5 +470,5 @@ def no(gid, mine):
 def show(gid, gift, p, mine):
     picked = next((s for s in p["shops"] if s["id"] == p.get("picked")), None)
     return {"id": gid, "name": gift["name"], "thing": thing(gift), "status": p["status"], "city": p["city"], "why": p["why"], "shops": p["shops"],
-            "money": p["money"], "limits": p["limits"], "limit": p["limit"], "words": p["words"], "unsaid": p.get("unsaid", []), "odd": p.get("odd", []), "picked": picked, "by": p.get("by", ""), "at": p.get("at", 0),
+            "money": p["money"], "limits": p["limits"], "limit": p["limit"], "words": p["words"], "unsaid": p.get("unsaid", []), "odd": p.get("odd", []), "wrote": p.get("wrote", []), "picked": picked, "by": p.get("by", ""), "at": p.get("at", 0),
             "pay": p["link"]["url"] if p["status"] == "paying" else "", "made_up": not mine}

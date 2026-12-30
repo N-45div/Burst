@@ -33,8 +33,9 @@ everyone everybody friend friends kid kids child children guest guests family ne
 avoid skip nothing decorate invite celebrate surprise also but no not only just some
 arrange plan organise organize prepare design build create start help remember wish see do throw host send show write draw print share check
 finish keep use have order buy find our dear congratulations congrats thanks goodbye farewell good well great today's when if then because so as after before
-memorial memory loving condolences dr mr mrs ms miss prof sir shri smt
-remembering celebrating planning throwing organising organizing making getting having hosting exam exams results school college office team india alzheimer parkinson covid""".split())
+cheer memorial memory loving condolences dr mr mrs ms miss prof sir shri smt
+remembering celebrating planning throwing organising organizing making getting having hosting exam exams results school college office team india class grade alzheimer parkinson covid""".split())
+EXAMS = set("JEE NEET UPSC GCSE GCSEs SAT SATs GATE CAT".split())              # in capitals only: Neet is a name too
 TITLES = set("dr mr mrs ms miss prof sir shri smt".split())
 HE = set("dad daddy papa grandpa grandad granddad nanu dada appa thatha uncle brother son father grandson nephew husband grandfather".split())
 SHE = set("mum mom mama mummy mommy grandma granny nani dadi amma ammamma auntie aunty aunt sister daughter mother granddaughter niece wife grandmother".split())
@@ -47,11 +48,11 @@ ASK = r"wants?|needs?|add|include|put(?: up)?|use|have|full of|with|lots of|brin
 VERB = "%s|%s|%s|%s" % (LIKE, HATE, AWAY, ASK)
 # A new clause starts after a stop, after "but", and after a comma or "and" when somebody new follows ("..., and Ben
 # hates clowns"; ", Rose is coming") or something else to do (", make it big"). "A cake with candles" stays one thing.
-STEP = r"(?:(?!and\b)[\w’'-]+\s+)"
-CLAUSE = re.compile(r"[.!?;\n]|,?\s+but\s+|(?:,|,?\s+(?:and|while)\b)\s*(?=%s{0,4}(?:%s|%s|wants?|needs?)\b|%s{0,2}(?:is|are|will)\s"
+STEP = r"(?:(?!(?:and|but)\b)[\w’'-]+\s+)"
+CLAUSE = re.compile(r"[.!?;\n]|,?\s+but\s+|,?\s+so\s+(?=(?:(?:can|could)\s+(?:you|we)|(?:we|i)\s+(?:want|need)|add|put|bring|make|keep|let|get|use|avoid|skip|no|without|do(?:n['’]?t|\s+not)|be|an?|the)\b)|(?:,|,?\s+(?:and|while)\b)\s*(?=%s{0,4}(?:%s|%s|wants?|needs?)\b|%s{0,2}(?:is|are|will)\s"
                     r"|(?:add|put|bring|make|keep|let|get|use|avoid|skip|no|without)\b)" % (STEP, LIKE, HATE, STEP), re.I)
 # Food with no picture of its own still has to stay away: "No nuts please". real.py uses the same list for the words to the baker.
-FOODS = r"\b(?:pea|hazel|wal|coco)?nuts?\b|almond|pistachio|cashew|pecan|macadamia|sesame|\beggs?\b|eggless|\bmilk\b|dairy|lactose|cheese|paneer|\bghee\b|khoya|mawa|\bcurd|yogh?urt|butter(?!f)" \
+FOODS = r"\b(?:pea|hazel|wal|coco|ground|chest)?nuts?\b|\bkaju\b|\bbadam\b|\bpista\b|nutella|\bnon[ -]?veg\b|seafood|shellfish|prawn|shrimp|lobster|onion|garlic|almond|pistachio|cashew|pecan|macadamia|sesame|\beggs?\b|eggless|\bmilk\b|dairy|lactose|cheese|paneer|\bghee\b|khoya|mawa|\bcurd|yogh?urt|butter(?!f)" \
         r"|\bcream|gluten|wheat|flour|maida|\bcorn\b|\boats?\b|barley|\brye\b|yeast|sugar|jaggery|honey|caramel|chocolate|cocoa|marzipan|\bsoya?\b|coconut|fruit|berr(?:y|ies)|raisin|cherr(?:y|ies)|\bdates\b" \
         r"|\bfigs?\b|lemon|\blimes?\b|citrus|orange|mango|banana|apple|peach|apricot|\bplums?\b|kiwi|grape|melon|papaya|avocado|cinnamon|cardamom|saffron|vanilla|ginger|mustard|spic[ey]|coffee|caffeine|alcohol" \
         r"|\brum\b|\bwine\b|gelatin|\bbeef\b|\bpork\b|\bmeat\b|colou?ring|\bdyes?\b|preservative"
@@ -76,7 +77,7 @@ EXAMPLE = {
 # ---- reading the host's words --------------------------------------------
 
 def is_name(word):
-    return word.lower() in FAMILY or (word[:1].isupper() and re.sub(r"['’-]", "", word).isalpha() and word.lower() not in NOT_NAMES)
+    return word.lower() in FAMILY or (word[:1].isupper() and re.sub(r"['’-]", "", word).isalpha() and word.lower() not in NOT_NAMES and word not in EXAMS)
 
 
 def proper(word):
@@ -108,10 +109,13 @@ def ending(text, hurry=False):
     return (ending(text[:pair.start()])[-1:] if pair else []) + [(proper(run[0]), full)]
 
 
+TITLE = r"(?i:%s)\.?\s+" % "|".join(sorted(TITLES))
+
+
 def starting(text):
     """The person, or the two, whose names start this text: "my son Vivaan turns 5", "to Mum and Dad"."""
-    text = re.sub(r"^\s*(?:(?:my|our|dear|to|back|home|baby|little|girl|boy)\s+)*", "", text, flags=re.I)
-    m = re.match(r"(?i:friend|%s)(?:\s+(?=(%s))|,\s+(?=(%s)\s*(?:[,.!]|$)))" % ("|".join(sorted(RELATIONS)), WORD, WORD), text)
+    text = re.sub(r"^\s*(?:(?:my|our|dear|to|back|home|baby|little|girl|boy|twins|(?-i:best|elder|older|younger|big|beloved|princess|prince))\s+)*", "", text, flags=re.I)
+    m = re.match(r"(?:(?i:friend|%s)|(?:girl|boy)friend|colleague|neighbou?r|teacher|principal|coach|boss|dog|cat|puppy|kitten)(?:\s+(?=(?:%s)?(%s))|,\s+(?=(?:%s)?(%s)\s*(?:[,.!]|$)))" % ("|".join(sorted(RELATIONS)), TITLE, WORD, TITLE, WORD), text)
     if m and (m.group(1) or m.group(2))[0].isupper() and is_name(m.group(1) or m.group(2)):                    # "my mum Asha" is Asha, "Grandma Home" is Grandma
         text = text[m.end():]
     m = re.match(r"(?:(?:%s)\.?\s+)?((?:%s)(?:\s+(?=(?-i:[^\W\d_a-z]))%s){0,2})" % ("|".join(TITLES), WORD, WORD), text, re.I)
@@ -130,23 +134,33 @@ def starting(text):
     return first + (starting(text[end + more.end():])[:1] if more and first else [])
 
 
+COUPLE = r"\b(?=(?:{0})\s+(?:{1})\b|(?:{1})\s+(?:{0})\b)(\w+)\s+(\w+)".format("mum|mom|mama|mummy|mommy|mumma|amma|nani|dadi|grandma|granny|ammamma", "dad|daddy|papa|appa|nana|nanu|dada|grandpa|grandad|thatha")          # "Mummy Papa" are two
+
+
 def called(text):
     """Who a chore is about: "Maya's birthday", "for my son Vivaan", "Happy birthday Sai Kiran!", "Mum and Dad's anniversary"."""
+    text = re.sub(COUPLE, r"\1 and \2", text, flags=re.I)
+    place = []
     day = r"['’]s\s+(?:\d+\w*\s+)?(?:birthday|b-?day|party|wedding|page|graduation|anniversary|baby|new|big)\b|\s+(?:turns|is turning|will be|is)\s+\d"
     for m in re.finditer(day, text, re.I):
         who = ending(text[:m.start()], hurry=m.group(0)[0] in "'’")
         if who:
             return who
-    for lead in (r"\b(?:happy\s+(?:birthday|anniversary)|(?:birthday|anniversary|wedding)\s+of|get\s+well\s+soon|(?:miss|missing)\s+you|congratulations|congrats|well done|good luck|goodbye|farewell|welcome(?:\s+(?:home|back))?|thanks?(?:\s+you)?)\b\s*[,!:]?\s+",
-                 r"['’]s\b", r"\b(?:for|surprise)\s+", r"\b[Mm]y\s+(?=(?:friend|%s)\s+[^\W\d_a-z])" % "|".join(sorted(RELATIONS))):
+    for lead in (r"\b(?:happy\s+(?:[\w-]+\s+){0,2}(?:birthday|b-?day|anniversary|retirement)|best\s+of\s+luck|all\s+the\s+best|(?:birthday|anniversary|wedding)\s+of|get\s+well\s+soon|(?:miss|missing)\s+you|congratulations|congrats|well done|good luck|goodbye|farewell|welcome(?:\s+(?:home|back))?|thanks?(?:\s+you)?)\b\s*[,!:]?\s+",
+                 r"['’]s\b|\b(?:for|surprise)\s+", r"\b[Mm]y\s+(?=(?:friend|%s)\s+[^\W\d_a-z])" % "|".join(sorted(RELATIONS))):
         for m in re.finditer(lead, text, re.I if "Mm" not in lead else 0):
             if m.group(0)[0] in "'’":
                 who = [] if re.match(r"\s+(?:%s|day|puja|bandhan)\b" % "|".join(sorted(RELATIONS)), text[m.end():], re.I) else ending(text[:m.start()])
+                if who and re.search(r"\b(?:at|from)\s+(?:(?:my|our)\s+)?%s$" % re.escape(who[-1][1]), text[:m.start()], re.I):
+                    place, who = place or who, []                              # "dinner at Luigi's for Mum" is for Mum
             else:
                 who = starting(text[m.end():])
+                owns = re.search(r"['’]s\b", text[m.end():])
+                full = ending(text[:m.end() + owns.start()]) if who and owns else []
+                who = full if [n for n, _ in full] == [n for n, _ in who] else who             # "for Rajesh uncle's promotion"
             if who:
                 return who
-    return []
+    return place
 
 
 def name_in(text):
@@ -192,20 +206,34 @@ def tidy_thing(words):
     thing = re.sub(r"^for (?:example|instance)\b,?\s*|\s+for\s.*$", "", thing, flags=re.I)          # "candles for Maya's birthday" are candles
     if re.match(r"(?:something|anything|everything|nothing)\b", thing, re.I):
         return ""
-    return thing[:THING_CHARS + 10].strip(" ,:\"'“”")
+    return re.sub(r"(?<=\w)\s*\(.*$|[()]", "", thing)[:THING_CHARS + 10].strip(" ,:\"'“”")
 
+
+# Where a food ends: "nuts in the cake", "nuts because she is allergic", "nuts at all".
+ENDS = r"[()]|\s+(?:in|on|to|at|of\s+(?:any|all)|so|if|since|because|as|which|that|when|allowed|either|whatsoever|thanks?|pls|plz|with|she|he|they|we)\b"
+WITH = r"^\s*(?:an?\s+|any\s+|the\s+)*(?:cakes?|cupcakes?|cookies?|biscuits?|sweets|food|things?|dish(?:es)?|snacks?)\s+(?:with|containing|that (?:has|have|contains?))\s+(?=(?:[\w-]+\s+)?(?:%s))" % FOODS      # "no cake with nuts" is about the nuts
+WISHED = r"^\s*(?:just|only|extra|some|an?|lots|plenty)\b|\b(?:icing|frosting|flavou?r(?:ed)?|cakes?|filling|toppings?)\s*$"          # "without nuts, chocolate flavour" asks for chocolate
+
+
+KIND = r"(?:food|known|severe|serious|major|other|dietary|her|his|their|our|the|all|any)"            # "Food allergies: nuts": Food is nobody
 
 # The same thing in other words, before anything is read.
 SAME_AS = [(r"[\"“][^\"“”]*[\"”]|\bplease\b", " "),                                      # words in quotes are for the sign
            (r"\b(she|he)['’]?s\s+(?=allergic|scared|afraid|terrified|frightened|an?\b|not\b|got\b)", r"\1 is "), (r"\bis got\b", "has"),
+           (r"\(\s*((?:no|without|allergic|hates?|loves?|likes?|she|he)\b[^()]*)\)(?=\s*(?:[.!?,;\n]|$))", r". \1"),                 # "She loves tigers (no nuts)"
+           (r"\b(?:can(?:no|['’]?)t\s+(?:(?:live|survive|do|go a day)\s+without|say\s+no\s+to|resist)|never\s+says?\s+no\s+to|(?:won['’]?t|doesn['’]?t|does\s+not)\s+eat\s+anything\s+(?:but|except)|eats?\s+nothing\s+but)\b", "loves"),
+           (r"(?:['’]s|\s+is|\s+are)?\s+(?:so\s+|absolutely\s+|totally\s+|completely\s+)?(?:crazy|mad|nuts)\s+about\b", " loves"),
            (r"\bneither\s+([\w’'-]+)\s+nor\s+([\w’'-]+)\s+(?:likes?|loves?|enjoys?|wants?)\b", r"\1 and \2 hate"),
            (r"\b(?:neither|none) of (?:(?:the|my|our) )?\w+\s+(?:likes?|loves?|enjoys?|wants?)\b", "nobody likes"),
            (r"\b(?:(?:is|are)\s+not|(?:is|are)n['’]?t)\s+(?:(?:really|so|very|too|that)\s+)*(?:fond of|into|keen on)\b", "hates"),
            (r"\bcan(?:no|['’]?)t\s+(?:get|eat|have)\s+enough(?:\s+of)?\b", "loves"), (r"\b(?:has|have)\s+(?:an?\s+)?(?:\w+\s+)?(?:fear|phobia) of\b|\bcan(?:no|['’]?)t\s+(?:eat|drink|have|touch|tolerate|digest|stomach)\b", "is allergic to"),
            (r"\b(no|without|avoid|skip|(?:scared|afraid) of|hates?|(?:do|does)(?:n['’]?t| not) (?:like|want))\s+(?:(?:loud|noisy|any)\s+)*(?:fire ?)?crackers?\b", r"\1 fireworks"),
-           (r"\b(?:minus|ditch|stay away from|no need (?:for|of))\b", "avoid"), (r"\ballerg(?:y|ies)\s*:", "allergic to"),
+           (r"\b(?:should|must|may)(?:n['’]?t|\s+not)\s+(?:eat|drink|have(?=\s+(?:it|them|any)\b))\b(?!\s+(?:too|much|many|a lot|enough|the)\b)|\bis(?:n['’]?t|\s+not)\s+(?:(?:allowed|supposed)\s+to\s+(?:eat|drink|have(?=\s+(?:(?:it|them|any)\b|(?:[\w-]+\s+)?(?:%s))))\b|allowed(?=\s+(?:any|it|them)\b))" % FOODS, "is allergic to"),
+           (r"\bbut\s+(?:it|they)\s+(?:makes?\s+(?:her|him|them)\s+(?:very\s+|really\s+)?(?:sick|ill|unwell|sneeze|itch)|gives?\s+(?:her|him|them)\s+(?:an?\s+)?(?:rash|hives|headaches?)|upsets?\s+(?:her|his|their)\s+(?:tummy|stomach|belly|skin))\b", "but is allergic to it"),
+           (r"\b(?:minus|ditch|stay away from|no need (?:for|of))\b", "avoid"), (r"\bcareful\s+with\s+(?=(?:the\s+|any\s+)?(?:[\w-]+\s+)?(?:%s))" % FOODS, "avoid "), (r"\b(?:%s\s+)*allerg(?:y|ies)\s*:" % KIND, "allergic to"),
            (r"\b(?:has|have)\s+(?:an?\s+)?(?:[\w-]+\s+){0,2}allerg(?:y|ies)\s+to\b", "is allergic to"),
-           (r"\b(?:has|have)\s+(?:an?\s+)?(?:(?:very|severe|serious|bad|strong)\s+)*(?!(?:no|an?|any|some|her|his|very|severe|serious|bad|strong)\b)([\w-]+(?:\s[\w-]+)?)\s+allerg(?:y|ies)\b", r"is allergic to \1"),
+           (r"\b(?:has|have)\s+(?:an?\s+)?(?:(?:very|severe|serious|bad|strong)\s+)*(?!(?:no|an?|any|some|her|his|very|severe|serious|bad|strong|food|known)\b)([\w-]+(?:\s[\w-]+)?)\s+allerg(?:y|ies)\b", r"is allergic to \1"),
+           (r"(?<!\bno )(?:\bwith\s+)?(?:\ban?\s+)?\b(?:%s\s+)*allerg(?:y|ies)\s+to\b" % KIND, "allergic to"),
            (r"(?:^|(?<=[.!?;,:\n]))\s*(?!(?:no|any|her|his|the|an?)\b)([\w-]+)\s+allergy\b", r" no \1"), (r"\b(\w+)[- ]intolerant\b", r"allergic to \1"),
            (r"\b(?:does|do)(?:n['’]?t|\s+not)\s+(?:eat|drink)\b(?!\s+(?:much|a lot|enough|well)\b)|\bnever\s+(?:eats?|drinks?)\b", "is allergic to"),
            (r",?\s*\b(?:and|with)\s+an?\s+([\w-]+)\s+allergy\b", r". No \1"), *[(r"\b(?:an?\s+)?(egg|nut|peanut|gluten|wheat|dairy|milk|lactose|soya?|sugar|alcohol|caffeine)[ -]?(?:less|free)\b([^.!?;\n]*)", r"\2. No \1")] * 3,       # "dairy-free and nut-free"
@@ -224,6 +252,9 @@ def said(text):
 
     def note(what, who, no, like, short, asked, unsure=False):
         who = who if like else ""
+        if no and re.search(FOODS, what, re.I):                              # "nuts in the cake", "especially almonds": the food alone, as a baker reads it
+            what = next((bit for bit in re.split(ENDS, what, flags=re.I) if re.search(FOODS, bit, re.I)), what).strip()
+            what = re.sub(r"^(?:especially|particularly|mainly|even|have|has|contain\w*)\s+", "", what, flags=re.I)
         for o in out:
             if no and not o["no"] and (o["who"], o["what"].lower()) == (who, what.lower()):
                 o.update(no=True, like=like)                                # "loves strawberries but is allergic to them": the no counts
@@ -257,7 +288,7 @@ def said(text):
             before_now += sentence                                         # "Does Ben like clowns?" says nothing about Ben
             continue
         rest = sentence.rstrip(".!?;\n ")
-        for clause in CLAUSE.split(rest):
+        for clause in filter(str.strip, CLAUSE.split(rest)):
             seen = before_now
             read = len(out)
             names = [n.strip() for n in clause.split(",")]
@@ -273,9 +304,12 @@ def said(text):
                 for part in re.split(r",|&|\band\b|\bor\b", nor.group(1), flags=re.I):
                     note(tidy_thing(part.split()), about, liked, True, len(part.split()) <= 3, True)
             elif bare and (not m or bare.start() < m.start()) and not re.match("no more", bare.group(0), re.I):     # "No balloons please." "a party for Ben, no balloons"
-                for part in re.split(r",|&|\band\b|\bor\b|\bno\b", bare.group(1), flags=re.I):
-                    away = not re.match(r"\s*(?:just|only)\b", part, re.I)
-                    words = [w for w in part.split() if w.lower() not in ("no", "just", "only")]
+                away = True
+                for part in re.split(r",|&|\band\b|\bor\b|(?=\bno\b)", re.sub(WITH, "", bare.group(1), flags=re.I), flags=re.I):
+                    if re.search(DIET, re.split(ENDS, part, flags=re.I)[0], re.I):
+                        continue                                           # "no nuts, vegan cake please": the cake is wanted
+                    away = bool(re.match(r"\s*no\b", part, re.I)) or away and not re.match(r"\s*(?:just|only|extra|with|(?:lots|plenty)\s+of)\b", part, re.I)       # "no clowns, just balloons and candles"
+                    words = [w for w in part.split() if w.lower() not in ("no", "just", "only", "with", "extra", "plenty")]
                     thing = " ".join(tidy_thing(words).split()[:3])
                     if re.search(FOODS, thing, re.I):
                         thing = re.split(r"\s+(?:in|on|inside|at|because|as|she|he|they)\b", thing)[0].lower()
@@ -306,12 +340,19 @@ def said(text):
                 like = bool(re.fullmatch("%s|%s" % (LIKE, HATE), verb))
                 if like:
                     about, liked = who, not no
-                for part in re.split(r",|&|\band\b|\bor\b|\bplus\b|\bwith\b", m.group(2), flags=re.I):
-                    words = part.split()
+                bits, left_out = re.split(r"(,|&|\band\b|\bor\b|\bplus\b|\bwith\b%s)" % ("" if no else r"|(?=\bwithout\b)"), re.sub(WITH, "", m.group(2), flags=re.I) if no else m.group(2), flags=re.I), False
+                for sep, part in zip([""] + bits[1::2], bits[::2]):
+                    words = part.lstrip(" :-").split()
                     away = no
                     if words and words[0].lower() in ("no", "not", "without"):
-                        away, words = True, words[1:]
-                    if words and words[0].lower() in ("them", "it", "those") and len(words) <= 2:
+                        if words[0].lower() == "without" and not housekit.read(part)[0] and not re.search(FOODS, part, re.I):
+                            continue                                       # "a party without any fuss"
+                        away, words, left_out = True, words[1:], True
+                    elif left_out and (sep.lower() == "or" or sep.lower() in (",", "&", "and") and re.search(FOODS, part, re.I) and not re.search(WISHED, part, re.I)):
+                        away = True                                        # "a cake with no nuts, eggs or milk": all three stay away
+                    else:
+                        left_out = False
+                    if words and words[0].lower() in ("them", "it", "those") and len(words) <= 2 or [w.lower() for w in words] == ["any"]:
                         words = it.split()                                 # "used to love clowns but now hates them"
                     elif words and words[0].lower() in ("they", "he", "she", "it", "which", "that", "because", "as", "since", "so", "i", "we"):
                         break                                              # "hates balloons, they scare him"
@@ -330,7 +371,10 @@ def said(text):
 
 
 DIET = r"\bveg(?:an|etarian)s?\b|\bjain\b|\bhalal\b|\bkosher\b|\bdiabet\w*|\bcoeliac|\bceliac|\ballerg\w*|\w*intoleran\w*|\brash\b"
-CAREFUL = r"\b(?:allerg|intoler|careful|avoid|danger|sick|ill\b|dies?\b|dying|hospital|rash|react|poison|hurt|unless|no\b|not\b|never\b|without|cannot)|n['’]?t\b"
+CAREFUL = r"\b(?:allerg|intoler|careful|avoid|danger|sick|ill\b|dies?\b|dying|hospital|rash|react|poison|hurt|itch|unless|no\b|not\b|never\b|without|cannot|(?:do|does|did|is|are|ca|wo|should|must|could|would)nt\b)|n['’]t\b"
+HARM = r"\b(?:allerg|(?:gets?|makes?|feels?|be)\s+(?:\w+\s+){0,2}(?:sick|ill|unwell)\b|rash|hives|itch|sneez|react|hurts|headache|tummy|stomach|upset|agree|doctor|allowed|(?:bad|good|safe) for)"
+# "She does not do well with dairy": "with" makes the dairy look like a wish.
+WARY = r"(?:\bnot\b|\b(?:do|does|is|ca)nt\b|n['’]t\b|\bproblems?\b|\btrouble\b|\bissues?\b|\bsick\b|\bill\b)(?:(?!\b(?:but|and|so)\b)[^,])*\b(?:with|have\s+too\s+(?:much|many))\s+(?:[\w-]+(?:\s[\w-]+)?\s*(?:,|&|\band\b|\bor\b)\s*)*(?:[\w-]+\s+)?$"
 
 
 def half_heard(text):
@@ -339,18 +383,34 @@ def half_heard(text):
     People say "she is allergic" in a thousand ways, and no list of rules knows them all. So what was not understood is
     never dropped in silence: the report asks, and the words for a baker say what is missing."""
     heard = said(text)
-    known = " ".join(s["what"].lower() for s in heard)
+    text = re.sub(r"\b(?:nuts (?:about|over)|(?:don['’]?t|do not) forget|can(?:no|['’]?)t (?:wait|(?:have|get|eat) enough)|not (?:only|just))\b", " ", text, flags=re.I)
+    text = re.sub(r"\b(pure|only|strictly|all|eats?|is|are|she['’]s|he['’]s)[ -]+veg\b(?!\s*(?:and|&|or)\s+non)|\bveg(?=\s+(?:cake|family|only|(?:food|cake) only)\b)", r"\1 vegetarian", text, flags=re.I)        # in India, "pure veg" also means no egg
+    text = re.sub(r",?\s+so\s+(?=(?:make|get|bake|an?|the)\b)", ". ", text, flags=re.I)                    # "allergic to nuts so make a chocolate cake": no warning about chocolate
+    stems = lambda words: {x for w in re.findall(r"[^\W\d_][\w-]*", words.lower()) for x in housekit.stems(re.sub(r"[- ]?(?:free|less)$", "", w))}          # whole words: the nut in "doughnuts" is no nut
+    shut, open_ = (stems(" ".join(s["what"] for s in heard if s["no"] == no)) for no in (True, False))
     out, warn, kept_out = [], False, any(s["no"] and re.search(FOODS, s["what"], re.I) for s in heard)
     names = [n.lower() for n in name_in(text).split(" and ")]
     for part in re.split(r"[.!?;\n]", re.sub(r"[\"“][^\"“”]*[\"”]", " ", text)):
         clear = kept_out or any(s["no"] and s["what"].lower() in part.lower() for s in heard)        # "allergic to flowers" was understood
         for m in re.finditer(r"[^\W\d_][\w-]*", part):
             w = m.group(0).lower()
-            if re.search(DIET, w) and not (clear and re.match("allerg|.*intoler|rash", w)) and not re.search(r"\b(?:no|not|any|never|without)\b[^,]*$", part[:m.start()], re.I):
-                out, warn = out + [w], True
-            elif re.search(FOODS, w) and w not in names and re.sub(r"(?:[- ]?(?:free|less)|e?s)$", "", w) not in known:
-                out, warn = out + [w], warn or bool(re.search(CAREFUL, part, re.I))
-    return list(dict.fromkeys(out))[:6], warn
+            ill, before, after = re.match("allerg|.*intoler|rash", w), part[:m.start()], part[m.end():]
+            if re.search(DIET, w) and not (clear and ill) and not re.search(r"\b(?:no|not|any|never|without)\b(?:(?!\b(?:because|as|since|so|she|he|we|they|i%s)\b)[^,])*$" % ("" if ill else "|and"), before, re.I):
+                out, warn = out + [w], True                                # "no eggs because she is vegan": vegan is news
+            elif re.search(FOODS, w) and w not in names and not stems(w) & shut:
+                if not stems(w) & open_:
+                    out, warn = out + [w], warn or bool(re.search(CAREFUL, part, re.I))
+                elif re.search(r"\bbut\b.*" + HARM, after, re.I) and not any(s["no"] and s["what"].lower() in after.lower() for s in heard) or re.search(WARY, before, re.I):
+                    out, warn = out + [w], True                            # "loves chocolate but the doctor said no", "be careful with nuts"
+    return list(dict.fromkeys(out))[:20], warn
+
+
+def warnings(text):
+    """The host's own sentences that warn about a food. The window with the words for a baker shows them as they were
+    written, understood or not: a person reads them again before anything goes to a shop."""
+    out = [s.strip() for s in re.findall(r"[^.!?;\n]+[.!?]*", text)
+           if re.search(DIET, s, re.I) or re.search(CAREFUL, s, re.I) and re.search(FOODS + r"|\beats?\b|\bfood\b|\bfish\b|\bcrab\b|\bchicken\b", s, re.I)]
+    return [s if len(s) <= 160 else s[:157] + "..." for s in out[:4]]
 
 
 # ---- the cards -------------------------------------------------------------

@@ -320,21 +320,29 @@ def forget():
 # ---- reading a chore with no AI ------------------------------------------
 
 # (what the chore says, the sign, the picture, what the house adds when the chore names too little)
-BIRTHDAY = r"birthday|b-?day|turning \d+|turns \d+"
+BIRTHDAY = r"birthday|b-?day|birth anniversary|turning \d+|turns \d+|(?<!\bit )\bis \d{1,3} (?:today|tomorrow)\b"
 # A page to remember somebody is quiet: no confetti, no gifts, and nobody else's giant disco ball. It is only quiet when
 # the page is for the one who died: "Maya's birthday, her hamster died last week" is still Maya's birthday.
-GONE = r"\b(?:passed away|passed (?=(?:on|last|this|yesterday|peacefully|recently|suddenly|\w+ (?:day|week|month|year)s? ago|in (?:his|her|their) sleep|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{4})\w*)\b)|left (?:us(?= (?:on|last|this|yesterday|forever|too soon|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{4})\w*)\b|[.,;])|for (?:his|her|the) heavenly)|would have (?:been|turned) (?=\d+(?: (?:today|tomorrow|now|this|on|next|in|and|years)\b|[.,;!]|$))|died\b(?! laughing)|expired\b|(?:is|are) no more\b|(?:is|are) (?:no longer with us|not with us any ?more)|(?:is|are) (?:now )?in heaven)"
-FOR_THEM = r"\b(?:in (?:loving |fond )?(?:memory|remembrance) of|to remember|remembering|(?:we|i)(?:['’]ve| have)? lost|celebration of life (?:for|of)|the life of|" \
-           r"would have been(?=[\w’' ]{2,40}(?:birthday|anniversary)\b(?! (?:party|dinner|lunch|trip)))|funeral (?:page )?(?:for|of)|memorial (?:page )?for|rest in peace,?|r\.?i\.?p\.?,?|(?:my|our) late)\s+"
-QUIET = r"\bin (?:loving |fond )?(?:memory|remembrance)\b|\bmemorial\b(?! (?:hall|park|school|club|ground|hospital|stadium|library|day|building|church|auditorium)\b)" \
+# "Grandma passed on her recipes", "passed on the love of cricket to us": she gave them something. "Passed on his way home" is a death.
+HANDED = r" (?:his|her|their|the|a|an|some|all|many|so|this|these|those) (?:(?:(?!(?:way|next|close|due|and|was|it|same|first|last|day|night|morning|evening|afternoon|week|month|year|trip|train|road|flight)\b)[\w’'-]+ ){1,5}to (?:me|(?:all of )?us|everyone|the next|(?:my|our) (?:kids|children|son|daughter|brother|sister|family))\b" \
+         r"|(?:(?!way\b)[\w’'-]+ ){0,2}(?:recipes?|business(?! (?:trip|tour|visit))|skills?|wisdom|knowledge|traditions?|secrets?|values|passion|talent|torch|baton|jewell?ery|sar(?:is?|ees?))\b)"
+GONE = r"\b(?:passed away|passed (?=(?:on(?!%s)|last|this|yesterday|peacefully|recently|suddenly|(?:a (?:few|couple of) |\w+ )(?:day|week|month|year)s? (?:ago|back)|when (?:i|we) (?:was|were)|in (?:his|her|their) sleep|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{4})\w*)\b)|left (?:us(?= (?:on|last|this|yesterday|forever|too soon|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{4})\w*)\b|[.,;])|for (?:(?:his|her|the) heavenly|heaven\b))|would have (?:been|turned) (?=\d+(?: (?:today|tomorrow|now|this|on|next|in|and|years)\b|[.,;!]|$))|would (?:be|turn) (?=\d+(?: years old)? (?:today|now)\b)|(?:was|were) (?:still )?alive\b|died\b(?! laughing)|expired\b" \
+       r"|(?:is|are) dead\b(?=\s*(?:$|[.,;!?\n]|(?:now|and|since|so|but)\b))|(?:was|were) killed\b(?! it)|killed in (?:the war|action|an? (?:\w+ )?accident)\b|breathed (?:his|her|their) last\b|went to heaven\b(?! when\b)|crossed (?:over )?the rainbow bridge|lost (?:his|her|their) li(?:fe|ves)\b" \
+       r"|lost (?:his|her|their|the) (?:[\w-]+ ){0,2}(?:battle|fight) (?:with|against|to) (?:[\w-]+ ){0,3}?(?:cancer|covid|corona|leuk|dementia|alzheimer|parkinson|pneumonia|illness|disease|depression|addiction|tumou?r|it\b)" \
+       r"|['’]s (?:(?:sad|sudden|untimely) )?(?:death|demise)\b(?! (?:anniversary|star|metal|by|scene|note|eaters?|valley)\b)|(?:is|are) no more\b(?! (?:an?(?! (?:day|week|month|year)\b)|the|scared|afraid|shy|single|sick|ill|unwell|little|small|sad|angry|working|studying|in (?:the )?(?:hospital|school|college))\b)|(?:is|are) (?:no longer with us|not with us any ?more)|(?:is|are) (?:now )?in heaven\b(?! (?:when|with)\b))" % HANDED
+FOUND = r"[^.!?;\n]*\b(?:but|and) (?:(?:we|i|then|have|just|now|finally|later) )*(?:found (?:him|her|them)\b(?! (?:dead|gone))|(?:he|she)(?:['’]s| is| came) back\b)"             # "We lost our dog Bruno but found him today!"
+FOR_THEM = r"\b(?:in (?:loving |fond )?(?:memory|remembrance) of|to remember|remembering|(?:we|i)(?:['’]ve| have)? lost(?! to\b)(?!%s)|celebration of life (?:for|of)|the life of|" \
+           r"would have been(?=[\w’' ]{2,40}(?:birthday|anniversary)\b(?! (?:party|dinner|lunch|trip)))|funeral (?:page )?(?:for|of)|memorial (?:page )?for|rest in peace,?|r\.?i\.?p\.?,?|(?-i:[Dd]emise|(?<!loves )(?<!loves the )death) of|(?:my|our|the) late|(?<!\bam )(?<!\bis )(?<!\bwas )late(?=\s+(?:shri|sri|smt|mr|mrs|dr|prof)\b))\s+" % FOUND
+QUIET = r"\bin (?:loving |fond )?(?:memory|memoriam|remembrance)\b|\bmemorial\b(?! (?:hall|park|school|club|ground|hospital|stadium|library|day|building|church|auditorium)\b)" \
         r"|\bfuneral\b|\bcondolences?\b|\bprayer meet(?:ing)?\b|\brest in peace\b|\bcelebration of (?:his |her |their )?life\b|\bdeath anniversary\b|\b(?:barsi|punya ?tithi|shraddh?|tehravin|besna|uthamna|shraddhanjali)\b" \
-        r"|\bsympathy\b|\bsorry for (?:your|her|his|their) loss\b|\blost (?:his|her|their) (?:%s|dog|cat|pet|baby)\b(?!['’]s| (?:tooth|teeth|weight|fat|shoes?|toys?)\b)" % "|".join(taste.FAMILY)
+        r"|\bsympathy\b|\bsorry for (?:your|her|his|their) loss\b|\blost (?:his|her|their) (?:%s|dog|cat|pet|baby)\b(?!%s)(?!['’]s| (?:tooth|teeth|weight|fat|shoes?|toys?)\b)" % ("|".join(taste.FAMILY), FOUND)
 # "We miss you Dad" is quiet too. "We will miss you" is for somebody who moves away.
 MISS = r"(?<!ll )(?<!t )(?<!not )\bmiss(?:ing)? (?:you|him|them|her(?=\s*(?:$|[.,!?;\n]|(?:so|very|a lot|and|this|every)\b)))\b"
 # Somebody living who passed an exam or left for a new job, and what else is lost: "We lost Priya to Google", "Maya's toy", "our Goa trip".
 # When it is not clear, the page is quiet: a party for somebody who died is the worse mistake.
 EXAM = r"\bexams?\b|\btests?\b|\bboards\b|driving|licen[cs]e|interview|congrat|well done|distinction|\bmarks\b|\battempt|party for|\d ?%|\b(?:we|i)(?:['’]re| are| am|['’]m) (?:\w+ )?proud of"
 MOVED = r"\bnew (?:job|school|college|city|company|team|role)\b|\bjoin(?:ed|ing)\b(?! (?:the|her|his|god|jesus)\b)|\bmoved\b|\bresigned\b|\bto (?:study|work|live)\b|\bfor (?:college|university|school|work)\b"
+LEAVES = r"\bretir(?:es|ing|ement)\b|\b(?:has|have|just|is) retired\b|\bretired (?:today|yesterday|last|this)\b|\bfarewell\b|\b(?:is|are) leaving\b|\blast (?:working )?day at (?:work|school|the office)\b"            # "Dad has retired. A page to remember his 35 years at the bank"
 EVENT = r"(?:birthday|b-?day|party|wedding|graduation|trip|holidays?|vacation|reunion|concert|match|game)\b"
 ILL = r"(?i:covid|corona|cancer|alzheimer|parkinson|dengue|malaria|typhoid|tubercul|tb\b|hiv\b|aids\b|als\b|leuk|lymph|dementia|diabet|pneumonia|sepsis|swine|h1n1|ebola)"
 NOT_LOST = r"[A-Z][\w-]*(?:['’]s\s+(?!(?:%s)\b)|\s+(?:to (?:(?!%s)[A-Z]|a (?:new|better)\b)|vs?\b|against\b))" % ("|".join(taste.RELATIONS), ILL)
@@ -345,32 +353,63 @@ KIN = [set(k.split()) for k in ("nana nanu dada grandpa grandad granddad grandfa
                                 "dad daddy papa father appa", "mum mom mama mummy mommy mother amma", "aunt aunty auntie")]
 OWN = set("nana nani nanu dada dadi thatha ammamma granny".split())       # "Nani's birthday. Nana died last year": two people
 LOUD = r"confetti|disco|firework|popper|party|cannon|explo|burst|crackers"
+BABY = r"(?:my|our)\s+(?:(?:little|new[ -]?born|unborn)\s+)*(?:baby|child|son|daughter|twins)(?=\s*(?:$|[.,;!?\n]|(?:girl|boy|son|daughter|in|on|at|to|last|this|yesterday|today|when|two|three|a|before|after|and|during|so|just|we|he|she|who|the)\b))"          # "We lost our baby"
 FEASTS = r"\b(navratri|dussehra|janmashtami|pongal|onam|lohri|ugadi|baisakhi|raksha bandhan|ganesh chaturthi|easter|halloween|thanksgiving|hanukkah|" \
          r"valentine['’]?s day|(?:mother|father|women|children|teacher)['’]?s['’]? day|independence day|republic day)\b"
+# "Riya's exams start tomorrow" is before the exam, "Riya did well in her exams. Dinner tomorrow" is after it.
+EXAM_AHEAD = r"^(?!.*(?:\b(?:passed|cleared|cracked|aced|topped|scored|(?<!['’]s )got|over|finish\w*|done|fail\w*|results?|party|no (?:more )?(?:exams?|tests?|boards)|end(?:s|ed)?|after|(?:well|great|good) in|congrat\w*|graduat\w*|celebrat\w*)\b|\d ?%))" \
+             r".*(?:\b(?:exams?|tests?(?! (?:page|run|chore|match|drive)\b)|boards)\b[^.!?;,\n]*\b(?:tomorrow|starts?|begins?|(?:is|are) today|next (?:week|month)|on (?:mon|tues|wednes|thurs|fri|satur|sun)day)\b|\btomorrow\b[^.!?;,\n]*\b(?:exams?|tests?|boards)\b)"
 OCCASIONS = [
     ("(?!)", "In Loving Memory", "heart", ["flowers falling", "glowing candles"]),        # chosen by remembered(), below
     (BIRTHDAY, "Happy Birthday", "cake", ["balloons floating up", "a confetti cannon", "twinkling stars"]),
     (r"new year", "Happy New Year", "fireworks", ["fireworks", "twinkling stars", "falling confetti"]),
     (r"anniversary", "Happy Anniversary", "rings", ["hearts floating up", "falling roses", "twinkling stars"]),
     (r"wedding|married|engage[dm]", "Congratulations", "rings", ["hearts floating up", "falling roses", "a confetti cannon"]),
-    (r"bab(?:y|ies)\b(?! (?:tooth|teeth))", "Welcome Baby", "baby", ["twinkling stars", "butterflies flying", "balloons floating up"]),
+    (r"(?<!no more a )(?<!no longer a )(?<!not a )bab(?:y|ies)\b(?! (?:tooth|teeth))|^(?!.*(?:thank(?!sgiving)|get well)).*\bnew[ -]?born\b", "Welcome Baby", "baby", ["twinkling stars", "butterflies flying", "balloons floating up"]),
     (r"^(?!.*\b(?:passed|cleared|topped)\b).*(?:good luck|all the best|best of luck|best wishes)\b.*\b(?:exams?|tests?|boards?|interview|finals?)\b", "Good Luck", "cap", ["twinkling stars", "balloons floating up", "hearts floating up"]),
     (r"farewell|good-?bye|bon voyage", "Farewell", "heart", ["flowers falling", "twinkling stars", "balloons floating up"]),
-    (r"graduat|\bexams?\b|\bdegree\b|\bboards\b|\bpassed (?:\w+ ){0,3}(?:tests?|class|interview|finals?)\b", "Congratulations", "cap", ["a confetti cannon", "twinkling stars", "balloons floating up"]),
-    (r"new (?:home|house|flat|place)|house-?warming", "Happy New Home", "house", ["flowers falling", "twinkling fairy lights", "balloons floating up"]),
+    (EXAM_AHEAD, "Good Luck", "cap", ["twinkling stars", "balloons floating up", "hearts floating up"]),
+    (r"^(?!.*(?<!never )\bfailed\b(?!.*\b(?:passed|cleared|graduat))).*(?:graduat|\bexams?\b|\bdegree\b|\bboards\b|\bpassed (?:\w+ ){0,3}(?:tests?|class|interview|finals?)\b)", "Congratulations", "cap", ["a confetti cannon", "twinkling stars", "balloons floating up"]),
+    (r"new (?:home|house|flat|place)|house[ -]?warming", "Happy New Home", "house", ["flowers falling", "twinkling fairy lights", "balloons floating up"]),
     (r"welcome|com(?:es|ing) home|com(?:es|ing) back", "Welcome Home", "house", ["balloons floating up", "flowers falling", "twinkling stars"]),
-    (r"thank", "Thank You", "heart", ["hearts floating up", "flowers falling", "twinkling stars"]),
+    (r"thank(?!sgiving)", "Thank You", "heart", ["hearts floating up", "flowers falling", "twinkling stars"]),
     (r"\bwon\b(?!['’]t)|winner|champion|trophy", "Well Done", "trophy", ["a confetti cannon", "twinkling stars", "balloons floating up"]),
     (r"diwali|deepavali", "Happy Diwali", "party", ["lanterns rising", "twinkling fairy lights", "fireworks"]),
     (r"\beid\b", "Eid Mubarak", "party", ["twinkling stars", "lanterns rising", "a small moon"]),
     (r"\bholi\b", "Happy Holi", "party", ["a confetti cannon", "flowers falling", "balloons floating up"]),
     (r"christmas|xmas", "Merry Christmas", "tree", ["falling snow", "twinkling fairy lights", "a small snowman"]),
     (r"get well|feel better|speedy recovery", "Get Well Soon", "heart", ["flowers falling", "hearts floating up", "twinkling stars"]),
-    (r"good luck|all the best|best of luck", "Good Luck", "cap", ["twinkling stars", "balloons floating up", "hearts floating up"]),
+    (r"good luck|all the best|best of luck|\bfirst day (?:of|at) (?:\w+ )?(?:school|college|university|work)\b", "Good Luck", "cap", ["twinkling stars", "balloons floating up", "hearts floating up"]),
     (r"congrat|promot(?:ed|ion)\b|\bnew job\b", "Congratulations", "party", ["a confetti cannon", "twinkling stars", "balloons floating up"]),
-    (r"\bcheer(?:ing)? (?:\w+ ){1,3}up\b|\bcheer up\b", "Cheer Up", "heart", ["balloons floating up", "hearts floating up", "twinkling stars"]),
+    (r"\bcheer(?:ing)? (?:\w+ ){1,3}up\b|\bcheer up\b|(?<!never )\bfailed (?:in )?(?:[\w’']+ ){0,3}(?:exams?|tests?|class|interview|boards)\b", "Cheer Up", "heart", ["balloons floating up", "hearts floating up", "twinkling stars"]),
     (r"party|celebrat|page|sign|decorat|reunion|picnic", "Let’s Celebrate", "party", ["balloons floating up", "a confetti cannon", "twinkling stars"]),
 ]
+# The same thing in other words: "Dad's no longer with us", "since Mum passed".
+SAID_DIED = [(r"(?<!\bthere)(?<!\bit)(?<!\bthat)(?<!\bwhat)['’]s\s+(?=(?:no longer|not) with us\b|no more\s*(?:[.,;!?]|$)|(?:now )?in heaven\b)", " is "),
+             (r"\b(?:(?:is|are)n['’]?t|(?:is|are) not) (?:here )?with us any ?more\b|\b(?:is|are) no longer here with us\b", "is no longer with us"),
+             (r"\banniversary of (the|his|her|their) (?=death|demise|passing)", r"death anniversary of \1 "),
+             (r"\b(%s)['’]s (?:first|1st) birth anniversary\b" % "|".join(sorted(w for k in KIN for w in k)), r"\1's birth anniversary")]
+PASSED = r"\b(since (?:(?:my|our) )?[\w’'-]+|(?:%s|uncle|husband|wife)(?: who)?(?: has| have)?) passed(?=\s*(?:[.,;]|$))" % "|".join(sorted(w for k in KIN for w in k))          # "since Mum passed." is no exam
+# "Happy heavenly birthday Dad" and "Dada's birth anniversary" are for somebody who died, but not "My son's first birth anniversary. He loves cars".
+ABOVE = r"(?<!\ba )\bheavenly (?=(?:birthday|anniversary)\b(?! (?:cake|party)))|(?:%s) in heaven\b(?! (?:when|with)\b)|(?<!\bfirst )(?<!\b1st )\bbirth (?=anniversary\b)" \
+        % "|".join(r"(?<=\b%s)" % w for w in ["birthday", "anniversary", "day", "my angel", "our angel"] + sorted(taste.RELATIONS))
+PET = r"\b(?:dog|cat|puppy|kitten|parrot|rabbit|hamster|horse|pet|friend|teacher|neighbou?r|colleague|classmate)"                          # "Our cat is dead", but "my phone is dead"
+LIVES = r"\b(?:he|she|they) (?:loves?|likes?|adores?|enjoys?|hates?|wants?|turns?)\b"
+OWN_DAY = r"(?:['’]s)?(?:\s+(?:\d+\w*|first|heavenly|birthday|anniversary|(?:mother|father)['’]?s['’]?|day))*\s*$"
+NEXT = r"[^.!?;\n]*[.!]\s*(?:he|she|they)(?:['’](?:s|ve)| has| have)? (?:just |now |recently )?(?:moved to|joined|got a (?:new )?job)\b(?! (?:the|her|his|god|jesus)\b)(?![^.!?;\n]*\bin \d{4}\b)"        # "Priya isn't with us anymore. She joined Google."
+
+
+def is_above(text):
+    """Who the words "heavenly birthday", "in heaven" or "birth anniversary" are said of, as in who_died()."""
+    out = []
+    for m in re.finditer(ABOVE, text, re.I):
+        near = taste.ending(re.sub(OWN_DAY, "", text[:m.start()], flags=re.I))
+        part = re.sub(ABOVE, "", re.split(r"[.!?;\n]", text[:m.start()])[-1] + re.split(r"[.!?;\n]", text[m.start():])[0], flags=re.I)
+        other = re.search(r"\b(?:his|her|their|[\w-]+['’]s)\s+(?:\w+\s+)?(?:%s|dog|cat|friend)\b" % "|".join(sorted(taste.RELATIONS)), part, re.I)         # "Maya's birthday. Her grandma in heaven is proud"
+        out += near or ([None] if other else taste.called(part) or taste.called(text) or ([] if m.group(0).lower() == "birth " else [None]))
+    return out
+
+
 def who_died(text, at):
     """Who the word "died" at this place is said of: [(called, on a sign)], two for "Mum and Dad died", or [None] for somebody who is not named here, or for a pet."""
     before, full = text[:at], dict(taste.called(text))
@@ -398,6 +437,14 @@ def remembered(text):
 
     "In Memory of Grandpa" needs words that say Grandpa died. A page for somebody who lost a person or a pet says
     "Thinking of Meera". A birthday stays a birthday when the death is somebody else's."""
+    for pattern, better in SAID_DIED:
+        text = re.sub(pattern, better, text, flags=re.I)
+    if not re.search(EXAM, text, re.I):
+        text = re.sub(PASSED, r"\1 passed recently", text, flags=re.I)
+    if re.search(LIVES, text, re.I):
+        text = re.sub(r"\bbirth anniversary\b", "birthday", text, flags=re.I)
+    above = is_above(text)
+    text = re.sub(ABOVE, "", text, flags=re.I)
     mine, low = [n.lower() for n in heroes(text)], text.lower().replace("death anniversary", "")
     # "Grandpa passed away on Diwali" does not ask for a Diwali page, "in memory of our baby" does not welcome one.
     cut = re.split(r"(?:%s|%s|%s)[^.!?;\n]*" % (FOR_THEM, GONE, QUIET), low)
@@ -405,24 +452,26 @@ def remembered(text):
     asked = re.search(QUIET + r"|\bto remember\b|\bremembering\b|\br\.?i\.?p\b", low)                # it is a page to remember them, and not only said that they died
     only = {} if mine else {"Welcome Baby": r"new ?born|new bab|baby shower|had a bab", "Thank You": r"thank[ -]?(?:you|s) (?:page|card|sign|note|party)", "Good Luck": "(?!)", "Farewell": "(?!)"}
     happy = re.search(FEASTS, late) or any(re.search(only.get(o[1], o[0]), late if mine or o[1] in feasts or not asked else cut[0]) for o in OCCASIONS[1:-1])
-    dead = []
+    dead = list(above)
     for m in re.finditer(FOR_THEM, text, re.I):
-        after = re.sub(r"^(?:my|our)\s+(?:(?:dear|beloved|old|pet|best)\s+)*(?:dog|cat|puppy|kitten|parrot|rabbit|hamster|teacher|coach|boss|colleague|neighbou?r|classmate|roommate)\s+(?=[A-Z])", "", text[m.end():])       # "our dog Bruno" is Bruno
+        after = re.sub(r"^(?:my|our)\s+(?:(?:dear|beloved|old|pet|best)\s+)*(?:dog|cat|puppy|kitten|parrot|rabbit|hamster|teacher|principal|coach|boss|colleague|neighbou?r|classmate|roommate)\s+(?=[A-Z])", "", text[m.end():])       # "our dog Bruno" is Bruno
         thing = re.sub(r"^(?:my|our|the)\s+", "", after)
         kin = any(re.split(r"[^\w]", thing.lower())[0] in k for k in KIN)
-        if re.search("lost", m.group(0), re.I) and re.match(NOT_LOST, thing) and not (kin and " to " in thing[:20]) or re.search("remember", m.group(0), re.I) and not kin and re.match(NOT_MISSED, thing):
+        if re.search("lost", m.group(0), re.I) and re.match(NOT_LOST, thing) and not (kin and " to " in thing[:20]) or re.search("remember", m.group(0), re.I) and not kin and (re.match(NOT_MISSED, thing) or re.match(r"(?:his|her|their) (?:[\w-]+ ){0,2}(?:years?|time|work|career|service)\b", thing) and re.search(LEAVES, text, re.I)):
             continue
         if re.match(r"(?:him|her|them)\b(?!\s+(?!(?:in|on|to|last|this|two|three|a|some|and|so|yesterday|suddenly|recently)\b)[a-z])", after, re.I):
             dead.append(next(((n, n) for n, _ in reversed(taste.mentions(text[:m.start()])) if n), (taste.called(text) or [None])[0]))
         else:
-            dead += taste.starting(after) or ([None] if re.match(r"(?:her|his|their|[\w-]+['’]s)\s", after, re.I) else [])
+            dead += taste.starting(after) or ([None] if re.match(r"(?:her|his|their|[\w-]+['’]s)\s", after, re.I) or re.match("(?:we|i)|in |rest|.*(?:late|death|demise)", m.group(0), re.I) and re.match(BABY, after, re.I) else [])
     for m in re.finditer(GONE, text, re.I):
         said_of, phrase, rest = who_died(text, m.start()), m.group(0).lower(), re.split(r"[.!?;\n]", text[m.start():])[0]
         if not (said_of[0] and any(said_of[0][0].lower() in k for k in KIN)) and not re.search(QUIET + r"|\bremember", text, re.I):
-            if phrase == "passed " and (re.match(r"[^.!?;,\n]*!", text[m.start():]) or re.search(EXAM, text, re.I)) or re.match("left us|(?:is|are) no", phrase) and re.search(MOVED, rest, re.I):
+            if phrase == "passed " and (re.match(r"[^.!?;,\n]*!", text[m.start():]) or re.search(EXAM, text, re.I)) or re.match("left us|(?:is|are) no", phrase) and (re.search(MOVED, rest, re.I) or re.match(NEXT, text[m.start():], re.I)):
                 continue                                   # "Riya passed last week!", "Priya is no longer with us, she joined Google"
         exam = re.search(r"\b(?:exams?|tests?|try|interview|class|boards)\b", rest, re.I)
-        if not exam and (said_of[0] or not re.match(r"expired|(?:is|are) no more|left us|.*heaven$", phrase)):       # a passport may expire too, and guests go home
+        if phrase.startswith(("would be", "would turn")) and re.search(LIVES, text, re.I):
+            continue
+        if not exam and (said_of[0] or re.search(PET + r"\s+$", text[:m.start()], re.I) or not re.match(r"expired|(?:is|are) (?:no more|dead)|would (?:be|turn)|.*alive$|left us|.*heaven$", phrase)):       # a passport may expire too, and guests go home
             dead += said_of
 
     def is_hero(name):
@@ -430,13 +479,13 @@ def remembered(text):
 
     named = [d for d in dead if d]
     theirs = re.search(r"\b(?:his|her|their) (?:\w+ )?(?:birthday|b-?day|anniversary)\b", low)                    # "Remember Grandpa on his birthday. He died in 2019"
-    ours = [d for d in named if is_hero(d[0])] or (named if not mine and (theirs or not happy) else [])
+    ours = [d for d in named if is_hero(d[0])] or (named if not mine and (theirs or above or not happy) else [])
     if ours:
         two = [d for i, d in enumerate(ours) if not any(d[0] == e[0] or any(d[0].lower() in k and e[0].lower() in k for k in KIN) for e in ours[:i])][:2]
         names = [j.join(d[i] for d in two) for i in (1, 0) for j in (" and ", " & ")]                    # only who died, never the one who is left
         return {"signs": ["In Memory of " + n for n in names] + ["In Loving Memory"], "who": ours[0][0], "all": [d[0] for d in two]}
     miss = re.search(MISS, low) and not re.search(r"party|celebrat|will miss", low)
-    if happy or not (dead or miss or re.search(QUIET, text, re.I)):
+    if happy and (mine or not above) or not (dead or miss or re.search(QUIET, text, re.I)):
         return None
     if miss and not dead or mine and (dead or re.search(r"\bcondolence|\bsympathy\b|\bsorry for\b|\blost (?:his|her|their)\b", low)):
         return {"signs": ["Thinking of " + n for n in taste.on_a_sign(text)] + ["Thinking of You"], "who": ""}
@@ -451,6 +500,20 @@ def for_page(text, people):
     return quiet, [dict(p, style="") for p in people if p["name"] in heroes(text) + quiet.get("all", [quiet["who"]])]
 
 
+RETIRES = r"(?:\b(?:is|are)|['’]s) retiring\b|(?<!since )(?<!after )(?<!since his )(?<!since her )(?<!after his )(?<!after her )\bretirement\b(?! (?:home|village|community|plan|fund|age|house|money)\b)|\bretiring\b|\bretires\b|\b(?:has |have |just )+retired\b"
+IS, STOPS = r"(?:(?<!party )(?<!page )\b(?:is|are|has been|have been)|['’]s) (?:still |now |very |really |so |quite )*", r"(?=\s*(?:$|[.,;!?\n]|(?:and|so|but|with|since|today|again|at home|in bed|right now|now|from|for|this)\b))"
+UNWELL = IS + r"(?:admitted )?(?:in|to) (?:the )?hospital" + STOPS + "|" + IS + "(?:sick(?! and tired)|ill|unwell)" + STOPS + \
+         r"|\bhas (?:got )?(?:the |an? )?(?:bad |high |viral )?(?:flu|fever|cold|chicken ?pox|covid|dengue(?: fever)?|malaria|typhoid|pneumonia|measles)" + STOPS + \
+         r"|\bbroke (?:his|her) (?:\w+ )?(?:leg|arm|hand|foot|ankle|wrist|finger|toe|nose|hip|knee|elbow|shoulder|collarbone)\b"
+
+
+def says(text, pattern, unsure=False):
+    """Do the words say this of the one the page is for? "Page for Leo. His sister is sick" is no get-well page for Leo."""
+    m, mine = re.search(pattern, text, re.I), heroes(text)
+    who = [d[0] if d else "" for d in who_died(text, m.start())] if m and mine else []
+    return bool(m) and (not mine or any(w in mine or not w and unsure for w in who))
+
+
 def house_plan(text, people=()):
     """A to-do list made with plain rules: what the chore asks for, then something for each person, then what suits
     the day. Raises Cannot when the words have nothing to do with a page."""
@@ -459,6 +522,11 @@ def house_plan(text, people=()):
     feast = re.search(FEASTS, text, re.I)
     if feast and (not hit or hit in OCCASIONS[-5:]):
         hit = ("", "Happy " + " ".join(w[:1].upper() + w[1:] for w in feast.group(1).split()), "party", OCCASIONS[-1][3])
+    if not hit or hit is OCCASIONS[-1]:
+        if says(text, RETIRES, True):
+            hit = ("", "Happy Retirement", "party", OCCASIONS[-1][3])
+        elif says(text, UNWELL) and not re.search(r"party|celebrat", text, re.I):
+            hit = next(o for o in OCCASIONS if o[1] == "Get Well Soon")
     quiet, people = for_page(text, people)
     if quiet:
         hit = OCCASIONS[0]
@@ -816,7 +884,7 @@ def wrap_gifts(c, s, bench):
             cake = birthday and (p["name"].lower() in stars or p["who"].lower() in stars)
             for g in (gifts.pick(p, cake, c["choices"].get(p["name"])), gifts.pick(p, cake), gifts.pick(dict(p, likes=[]))):
                 if g and gifts.right_owner(g, p):          # a gift that does not fit is never wrapped: the next one is tried
-                    c["gifts"].append(gifts.wrap(dict(g, avoid=p["avoid"], odd=taste.half_heard(c["text"])[0]), c["slot"], c["id"]))
+                    c["gifts"].append(gifts.wrap(dict(g, avoid=p["avoid"], odd=taste.half_heard(c["text"])[0], wrote=taste.warnings(c["text"])), c["slot"], c["id"]))
                     break
             else:
                 none.append(p["name"])

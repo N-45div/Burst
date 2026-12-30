@@ -11,7 +11,9 @@ function realOpen(id, url, headers) {
   const map = s => /^(node|way|relation)\/\d+$/.test(s.id) ? '<a href="https://www.openstreetmap.org/' + s.id + '" target="_blank" rel="noopener noreferrer">See it on the map</a>' : '';
   const tag = '<span class="testTag">Test: nothing is ordered</span>';
   const words = () => p.words.replace('{LIMIT}', () => rs(limit()));
-  const unsaid = () => ((p.odd || []).length ? '<p class="err">You also wrote about ' + chEsc(p.odd.join(', ')) + ', and I was not sure what you meant. It is not in these words. If it is something to keep out, tell the shop.</p>' : '') +
+  // What the words for the shop may miss. The host's own warning is always shown as it was written, understood or not.
+  const unsaid = () => ((p.wrote || []).length ? '<p>You wrote: ' + p.wrote.map(w => '“' + chEsc(w) + '”').join(' ') + ' <b>Check that these words say it.</b></p>' : '') +
+    ((p.odd || []).length ? '<p class="err">I was not sure about: ' + chEsc(p.odd.join(', ')) + '. It is not in these words.</p>' : '') +
     ((p.unsaid || []).length ? '<p class="muted"><small>Not in these words, because I did not take it for a food: ' + chEsc(p.unsaid.join(', ')) + '. Add it if the shop must know.</small></p>' : '');
   const limit = () => { const x = d.querySelector('input[name=realLimit]:checked'); return x ? +x.value : p.limit; };
   function paint(html) { d.innerHTML = html; const h = d.querySelector('h2'); if (h) { h.id = 'realHead'; h.tabIndex = -1; h.focus(); } }
