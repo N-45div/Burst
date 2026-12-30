@@ -27,6 +27,7 @@ DATA = os.path.join(HERE, "data")
 ROOM = os.path.join(DATA, "room.json")
 HOST_KEY = os.path.join(DATA, "host.key")
 STATE = os.path.join(DATA, "state.json")
+SHOTS = os.path.join(DATA, "shots")
 
 LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ"   # no I, L or O: they look like 1 and 0
 ROOM_HOURS = 2
@@ -104,7 +105,25 @@ def rewind_of(events):
         return {"id": e["rewind_from"], "rewinding": going, "since": round(max(0, since), 1),
                 "checkpoint": e.get("checkpoint") or "", "restored": e.get("restored"),
                 "restore_s": e.get("restore_s"), "fingerprint": e.get("fingerprint") or "", "tries": e.get("restore_tries"),
-                "undid": e.get("undid") or 0}
+                "undid": e.get("undid") or 0, "shot": shot_of(e), "reason": e.get("reason") or ""}
+    return None
+
+
+def shot_of(e):
+    """The photo of a burst, when it is still kept (a wipe takes a party's photos away)."""
+    name = os.path.basename(e.get("shot") or "")
+    return name if name and os.path.isfile(os.path.join(SHOTS, name)) else ""
+
+
+def last_burst(events):
+    """The newest real burst, with its photo, for a visitor who has seen none yet. Only what the score says."""
+    for e in reversed(events):
+        if e.get("ok") or e.get("kind") == "note" or e.get("rewinding"):
+            continue
+        return {"t": e.get("rewind_from") or 0, "when": e.get("t", ""), "name": e.get("name", ""),
+                "reason": e.get("reason", ""), "shot": shot_of(e), "survived": e.get("survived"),
+                "restored": e.get("restored"), "restore_s": e.get("restore_s"),
+                "fingerprint": e.get("fingerprint") or "", "undid": e.get("undid") or 0}
     return None
 
 
@@ -188,6 +207,13 @@ def forget(hit_list=True):
             save(room)
         voice.forget()             # and no spoken line with a guest's name is kept, nor one made from before now
     if hit_list:
+        turn.owe_forget()          # if this is cut off, the next lone turn or the next start of the server does it
+        threading.Thread(target=run_turn, args=("--forget",), daemon=True).start()
+
+
+def forget_again():
+    """The web server starts: a wipe of the hit list that was cut off is done now."""
+    if turn.forget_owed() and not current():          # never in the middle of a party: the next lone turn does it then
         threading.Thread(target=run_turn, args=("--forget",), daemon=True).start()
 
 
@@ -283,7 +309,7 @@ def locate(player_id, city):
             if hello and hello.get("name") == me["name"]:
                 hello["city"] = me["city"]      # the big screen's greeting shows the same
             save(room)
-            if place and place["lat"] is not None:
+            if place and place["lat"] is not None and me.get("book", me["name"]):
                 guests.set_city(me.get("book", me["name"]), place["name"])     # the book keeps a town it found, never raw typing
 
 
@@ -316,14 +342,20 @@ def join(code, name, city=None, who=None, caller=""):
         # The guest book knows returning guests: who they are and where they live need not be typed again.
         # What was typed in the city box goes in the book only after it was found to be a place (see locate).
         who, typed = guests.clean_who(who), places.clean(city)
-        card = guests.came(name, who, "", room.get("sign", "Merry Christmas"), room.get("day"))
-        who, city = card["who"], typed or places.clean(card["city"])
+        # A name already in the room gets a number: "Maya 2" is someone else. The book is not asked about her,
+        # so she is never greeted with the first Maya's visits, and nothing of hers is written under that name.
         taken = {p["name"].lower() for p in room["players"]}
         base, n = name, 2
         while name.lower() in taken:
             name = "%s %d" % (base[:13], n)
             n += 1
-        player = {"id": secrets.token_urlsafe(12), "name": name, "seen": now, "wins": 0, "book": base}
+        if name == base:
+            card = guests.came(name, who, "", room.get("sign", "Merry Christmas"), room.get("day"))
+        else:
+            card = {"name": name, "who": who, "city": "", "back": False, "visits": 0}
+        who, city = card["who"], typed or places.clean(card["city"])
+        player = {"id": secrets.token_urlsafe(12), "name": name, "seen": now, "wins": 0,
+                  "book": base if name == base else "", "named": base}
         if who:
             player["who"] = who
         if city:
@@ -338,7 +370,7 @@ def join(code, name, city=None, who=None, caller=""):
 
 def ai_resting():
     """True while the house builds the wishes because the AI cannot be asked. The screens say so."""
-    return os.environ.get("BURST_DECORATOR") == "house" or bool(decorators.resting())
+    return os.environ.get("BURST_DECORATOR") == "house" or bool(decorators.resting() or decorators.allowance_out())
 
 
 def here(player):
@@ -481,7 +513,7 @@ def write_down(opened, name, last, player_id=None):
         players = room["players"]
         index = next((i for i, p in enumerate(players)
                       if (p["id"] == player_id if player_id else p["name"] == name)), None)
-        if index is not None and last["kind"] != "miss":
+        if index is not None and last["kind"] != "miss" and players[index].get("book", name):
             try:
                 me = players[index]
                 # Only a town that was found on the map goes on with the gift, never raw typing.
@@ -522,6 +554,11 @@ def play(player_id, name, text, city="", opened=None):
             print("party turn ran out of time", flush=True)     # its burst may still be written down: look
         if "STUCK" in said:
             last["why"] = "The page is still being put back. Try again in a minute."
+        elif "NO CONTEST" in said:
+            last["why"] = ("The page could not be checked, so the Tree went back to the start of the round. "
+                           "Nobody won. Send your wish again.")
+        elif "WAKING" in said:
+            last["why"] = "The page could not be checked just then (the Tree may have been waking up), so that one did not count. Send it again."
         last = result_of(name, text, started) or last
     except Exception as e:
         last["why"] = "Something went wrong on the Keeper. Try again."
@@ -719,7 +756,12 @@ def recap():
 
 def ears(room, me):
     """How often this guest has said a wish at this party. Kept by name, so joining again starts nothing over."""
-    return room.get("ears", {}).get(me.get("book", me["name"]).lower(), {})
+    return room.get("ears", {}).get(ear_key(me), {})
+
+
+def ear_key(me):
+    """Recordings are counted by the name typed, so joining again (as "Maya 2") starts nothing over."""
+    return (me.get("named") or me.get("book") or me["name"]).lower()
 
 
 def ear_check(room, token):
@@ -769,8 +811,7 @@ def listen(token, audio, kind):
         room = load()
         me = ear_check(room, token)
         now = time.time()
-        key = me.get("book", me["name"]).lower()
-        mine = room.setdefault("ears", {}).setdefault(key, {})
+        mine = room.setdefault("ears", {}).setdefault(ear_key(me), {})
         mine["n"], mine["t"] = mine.get("n", 0) + 1, now
         room["listens"] = room.get("listens", 0) + 1
         me["seen"] = now

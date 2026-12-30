@@ -54,7 +54,10 @@ def wait_for(ok, secs=90):
 
 
 def book_picture(key):
-    """The host asks the guest book on the real screen: a picture for the public page (web.PICTURES)."""
+    """The host asks the guest book on the real screen: a picture for the public page (web.PICTURES).
+    Taken only when BURST_PICTURES=1."""
+    if os.environ.get("BURST_PICTURES") != "1":
+        return          # the public page's pictures were checked by eye: only a run that asks for new ones replaces them
     try:
         from playwright.sync_api import sync_playwright
         folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pics")
@@ -81,7 +84,11 @@ def main():
     if memory.base():
         # Pinecone empties a shelf in the background, and lately it takes more than 6 minutes. So the last run's
         # wipe is checked here, at the start of this one, long after it was asked for.
-        left = memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE)
+        # Only this test's own guests count: the test that ran just before (the room test, say) has its own test
+        # guests on the same shelf, and their wipe was asked for only a moment ago.
+        ours = lambda: [m for m in memory.moments("snowman sunglasses toy train football", 10, memory.TEST_PEOPLE)
+                        if m.get("who") in ("Maya", "Tom")]
+        left = ours()
         check("the last run's wipe has emptied Pinecone's copy of the test guests", not left, "%d moments left" % len(left))
     guests.forget_all()
 
@@ -155,7 +162,10 @@ def main():
     check("a stranger cannot wipe the book", call("/api/host/forget", {})[0] == 403 and len(guests.load()) == 2)
     print("    Pinecone is %s: questions are answered by %s." % (("connected", "meaning") if memory.base() else ("not connected", "matching words")))
 
-    # Wiping it.
+    # Wiping it. While the room is open, the guests are in the middle of their turns: the party ends first.
+    st, out = call("/api/host/forget", {}, host=key)
+    check("while a room is open, the wipe waits for the party to end", st == 409 and len(guests.load()) == 2, out.get("error", ""))
+    call("/api/host/close", {}, host=key)
     st, out = call("/api/host/forget", {}, host=key)
     check("the host can wipe the whole book", st == 200 and out.get("forgotten") == 2 and guests.load() == {})
     st, a = call("/api/host/ask", {"q": "who brought the snowman?"}, host=key)
@@ -173,7 +183,6 @@ def main():
             print("    Pinecone is still emptying its copy after %d s: the next run checks it." % (time.time() - began))
         st, a = call("/api/host/ask", {"q": "who brought the snowman?"}, host=key)
         check("after the wipe, nobody is an answer", st == 200 and a["answers"] == [], json.dumps(a)[:120])
-    call("/api/host/close", {}, host=key)
     r = room.load() or {}
     check("the closed room forgets its players too", not r.get("players") and not r.get("welcome") and not r.get("last"))
     wipe_the_hit_list()

@@ -117,7 +117,7 @@ def main():
         check("the guest book wrote down what Ada brought", any("snowman" in g for g in gifts), str(gifts))
         host.fill("#q", "who brought the snowman?")
         host.click("#askBook")
-        host.wait_for_function("document.getElementById('answers').textContent.includes('Found by')", timeout=15000)
+        host.wait_for_function("/found by|no words matched/i.test(document.getElementById('answers').textContent)", timeout=15000)
         check("the host asks the guest book and gets Ada", "Ada" in host.inner_text("#answers"), host.inner_text("#answers")[:80].replace("\n", " "))
         ben.wait_for_selector("#peekBox iframe", timeout=8000)       # the live page is open from the start
         check("the live page is on the phone without a tap", ben.locator("#peekBox iframe").count() == 1)

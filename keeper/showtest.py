@@ -43,7 +43,10 @@ def check(what, ok, detail=""):
 
 
 def picture(page, name, part=None):
-    """A real screen for the public page's "What a party looks like" (web.PICTURES), with made-up guests."""
+    """A real screen for the public page's "What a party looks like" (web.PICTURES), with made-up guests.
+    Taken only when BURST_PICTURES=1."""
+    if os.environ.get("BURST_PICTURES") != "1":
+        return          # the public page's pictures were checked by eye: only a run that asks for new ones replaces them
     try:
         folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pics")
         os.makedirs(folder, exist_ok=True)
@@ -81,6 +84,9 @@ def main():
           and done and not done["rewinding"] and done["fingerprint"].startswith("02d78df0") and done["undid"] == 40
           and old is None and after and after["restored"] and plain is None,
           json.dumps([going, stale, done, old, plain])[:160])
+    events = call("/state.json")[1].get("events", [])
+    check("the public score never has a party sign's own words", events and not any(
+        "text" in ((e.get("metrics") or {}).get("sign") or {}) for e in events), "%d turns" % len(events))
 
     before = asked_at()
     check("a made-up idea is refused", call("/api/hit", {"idea": "<script>alert(1)</script>"})[0] == 409)
@@ -95,13 +101,20 @@ def main():
         page.wait_for_selector("#vIdeas button", timeout=10000)
         check("the show page offers a stranger six ideas", page.locator("#vIdeas button").count() == 6)
         page.wait_for_function("[...document.querySelectorAll('#vIdeas button')].some(b => !b.disabled)", timeout=30000)
+        page.wait_for_function("seenOnce", timeout=15000)
+        v = call("/api/show")[1]
+        # The page shows the last real burst first, unless a visitor played in the last 2 minutes: then that result.
+        if v.get("burst") and not (v.get("last") and time.time() - v["last"]["t"] < 120):
+            first = page.inner_text("#vLast")
+            check("before any hit, the corner shows the last real burst", "the last real burst" in first.lower(), first[:70].replace("\n", " "))
 
         started = time.time()
+        seen = page.evaluate("lastT")
         page.click("#vIdeas button:not([disabled]) >> nth=0")
-        page.wait_for_function("document.getElementById('vStatus').textContent.includes('building') || document.getElementById('vLast').textContent.length > 0", timeout=15000)
+        page.wait_for_function("document.getElementById('vStatus').textContent.includes('building') || lastT !== %r" % seen, timeout=15000)
         st, r = call("/api/hit", {"idea": housekit.IDEAS[0]})
         check("a second hit right away is refused", st == 409, r.get("error", ""))
-        page.wait_for_function("document.getElementById('vLast').textContent.length > 0", timeout=120000)
+        page.wait_for_function("lastT !== %r" % seen, timeout=120000)
         text = page.inner_text("#vLast")
         check("the stranger gets a result", "held" in text or "BURST" in text, "%s (%.0f s)" % (text[:70].replace("\n", " "), time.time() - started))
         mine = [e for e in turn.load_state()["events"] if e.get("player") == "A visitor"]

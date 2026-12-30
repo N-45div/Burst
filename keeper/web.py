@@ -30,6 +30,7 @@ import memory
 import room
 import samples
 import signin
+import turn
 import visitors
 import voice
 
@@ -77,6 +78,8 @@ th{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.08
 .party figure.wide{grid-column:1/-1} .party figure.wide img{max-height:none}
 .party figcaption{font-size:15px;line-height:1.4;padding:0 4px 4px} .party figcaption b{display:block;color:var(--sun);font-size:13px;letter-spacing:.08em;text-transform:uppercase}
 #hearRow{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:14px 0 4px} #heard{font-size:20px;font-weight:800;color:var(--sun)}
+.links{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;font-weight:800} .links a{color:var(--sun)}
+.aside{max-width:760px;margin:10px 0 0;color:var(--muted);font-size:16px}
 .ok{color:var(--mint)} td.burst{background:none;color:var(--coral);font-weight:800;animation:none} footer{padding:28px 20px;text-align:center;color:var(--muted);font-size:14px}
 """
 
@@ -94,7 +97,8 @@ def rewind_note(x):
     if x.get("restored") is False:
         return "The rewind did not work this time. " + html.escape(x.get("note", ""))
     mess = (" It also took away the %d files the party had left in the attic, outside the page." % x["undid"]) if x.get("undid") else ""
-    return "The whole computer went back in time in %s s.%s" % (x.get("restore_s", "?"), mess)
+    proof = (" Its files match the clean copy: fingerprint %s." % html.escape(str(x["fingerprint"])[:8])) if x.get("fingerprint") else ""
+    return "The whole computer went back in time in %s s.%s%s" % (x.get("restore_s", "?"), mess, proof)
 
 
 def memory_note(x):
@@ -147,7 +151,7 @@ def party_part():
              'Guests never make an account: a room code and a first name are enough.</figcaption></figure>')
     hear = ('<div id="hearRow"><button class="quiet" id="hear" type="button">🔊 Hear the big screen</button><span id="heard" aria-live="polite"></span></div>'
             if samples.ready() else "")
-    return ('<h2>What a party looks like</h2><div class="party">%s</div>%s'
+    return ('<h2 id="party">What a party looks like</h2><div class="party">%s</div>%s'
             '<p><small>The pictures are real screens, taken by the Keeper\'s own tests with made-up guests.%s</small></p>'
             % (figs, hear, " The voice samples were made once, so playing them costs nothing." if hear else ""))
 
@@ -191,7 +195,18 @@ def page(host=""):
     turns = [x for x in events if x.get("kind") != "note" and str(x.get("t", "")).startswith(day)]
     by_ai = sum(1 for x in turns if x.get("ai"))
     why = decorators.resting()
-    if why:
+    out = decorators.allowance_out()
+    aside = ""
+    if out:
+        try:
+            since = time.strftime("%d %b", time.strptime(out, "%Y-%m-%d")).lstrip("0")
+        except ValueError:
+            since = out
+        note = ("The AI's allowance ran out on %s. Until it is topped up, the house builds every wish from its own "
+                "party box. The same real check and rewind still run." % since)
+        aside = ("<p class=\"aside\">Right now the AI's allowance has run out (since %s), so the house builds every wish from "
+                 "its own party box. The check, the burst and the rewind are as real as ever.</p>" % e(since))
+    elif why:
         note = "The AI is resting right now (%s), so the house builds every turn from its own party box." % why
     elif turns:
         # The score keeps the newest 400 turns: on a very busy day, say "the last N" and not "today".
@@ -214,16 +229,18 @@ def page(host=""):
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link href="/look.css" rel="stylesheet"><style>%s</style></head><body>
 <header><a class="brand" href="/">Burst</a>
-<p class="pitch"><b>Friends in different places decorate one page together, to celebrate anything.</b>
-An AI agent on a Fly.io Sprite writes the code for each wish. Every turn adds <b>one more decoration</b>; nothing is ever removed.
-When the page finally breaks, it bursts and <b>the whole computer goes back in time</b>.</p></header>
+<p class="pitch"><b>A personal party host that remembers who came last time.</b> Friends in different places decorate one live page
+together, to celebrate anything. An AI agent on a Fly.io Sprite writes the code for each wish. Every wish adds <b>one more decoration</b>;
+nothing is ever removed. When the page finally breaks, it bursts, <b>whoever broke it wins the round</b>, and the whole computer goes back in time.</p>
+%s
+<p class="links"><a href="#corner">Try it</a><a href="#party">See a party</a><a href="https://github.com/N-45div/Burst" rel="noopener">Source</a></p></header>
 <main>
 <h2>The page, live</h2>
 <div class="playrow">
 <div class="stage"><span class="live"><i></i>LIVE</span><iframe id="live" src="/tree/" sandbox="allow-scripts" title="the live page being decorated"></iframe></div>
 <section class="card" id="corner" aria-live="polite">
-<div class="label">No room code? Have a go</div>
-<div class="big" id="vStatus">Pick one thing to add</div>
+<div class="label">No room code? Play alone</div>
+<div class="big" id="vStatus">Pick a decoration. Try to cover the sign!</div>
 <div class="ideas" id="vIdeas"></div>
 <p class="err" id="vErr"></p>
 <div id="vLast"></div>
@@ -249,25 +266,31 @@ When the page finally breaks, it bursts and <b>the whole computer goes back in t
 <footer>%s Two Fly.io Sprites. One gets wrecked, one keeps the score. Nothing on this page calls a model or Deepgram.</footer>
 <script src="/rewind.js"></script>
 <script>%s</script>
-</body></html>""" % (CSS, s["round"], s["hits"], s["record"], s["bursts"], e(restore), s["bursts"], party_part(), cards, rows, e(note),
+</body></html>""" % (CSS, aside, s["round"], s["hits"], s["record"], s["bursts"], e(restore), s["bursts"], party_part(), cards, rows, e(note),
                      SHOW_JS.replace("__IDEAS__", json.dumps(housekit.IDEAS)).replace("__SAID__", json.dumps(samples.LINES)))
 
 
-PITCH = ("Friends in different places decorate one page together. An AI agent on a Fly.io Sprite writes the code; "
-         "when the page breaks, the whole computer goes back in time.")
+PITCH = ("A personal party host that remembers who came last time. Friends in different places decorate one live page; "
+         "an AI agent on a Fly.io Sprite writes the code, and when the page breaks, the whole computer goes back in time.")
 
 SHOW_JS = r"""
 const IDEAS = __IDEAS__;
 const $ = id => document.getElementById(id);
 // The voice samples: three lines made once with Deepgram (made-up guests). Pressing play costs nothing.
 const SAID = __SAID__;
+// One player, made inside the tap: a phone only lets a page play sound that a tap started. If a phone stops it
+// anyway, the next tap goes on from that line.
+let hearAt = 0;
 if ($('hear')) $('hear').onclick = async () => {
   $('hear').disabled = true;
-  for (let n = 0; n < SAID.length; n++) {
-    $('heard').textContent = '“' + SAID[n] + '”';
-    await new Promise(done => { const a = new Audio('/samples/' + (n + 1) + '.mp3'); a.onended = done; a.onerror = done; a.play().catch(done); });
+  const a = new Audio();
+  for (; hearAt < SAID.length; hearAt++) {
+    $('heard').textContent = '“' + SAID[hearAt] + '”';
+    const n = hearAt;
+    const played = await new Promise(done => { a.onended = () => done(true); a.onerror = () => done(false); a.onpause = () => { if (!a.ended) done(false); }; a.src = '/samples/' + (n + 1) + '.mp3'; a.play().catch(() => done(false)); });
+    if (!played) { $('hear').textContent = '🔊 Tap to hear the next line'; $('hear').disabled = false; return; }
   }
-  $('hear').disabled = false;
+  hearAt = 0; $('hear').textContent = '🔊 Hear the big screen'; $('hear').disabled = false;
 };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // The check judges the page on a 1280 by 720 screen. Show exactly that picture, shrunk to fit.
@@ -306,6 +329,19 @@ function drawLast(l) {
                                      : '<p><b>No hit.</b> ' + esc(l.why) + '</p>';
   }
 }
+function drawBurst(b) {     // nothing has happened here yet: the newest real burst, so a first look shows what one is
+  const when = String(b.when || ''), today = new Date().toISOString().slice(0, 10);
+  const at = when.length >= 16 ? (when.slice(0, 10) === today ? '' : when.slice(8, 10).replace(/^0/, '') + ' ' +
+    ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+when.slice(5, 7) - 1] + ', ') + when.slice(11, 16) + ' UTC' : '';
+  const fp = String(b.fingerprint || '');
+  const box = $('vLast');
+  box.className = 'card burst';
+  box.innerHTML = '<div class="label">The last real burst' + (at ? ', ' + esc(at) : '') + '</div>' +
+    '<p>“' + esc(b.name) + '” was one too many: ' + esc(b.reason) + '.' + (b.survived != null ? ' The page had survived ' + esc(b.survived) + ' hits.' : '') + '</p>' +
+    (b.shot ? '<img src="/shots/' + esc(b.shot) + '" alt="the page at the moment it burst" onerror="this.remove()">' : '') +
+    '<p><small>' + (b.restored === false ? 'The rewind did not work that time. The next turn tried again.'
+      : 'The whole computer went back in time in ' + esc(b.restore_s) + ' s' + (fp ? '. Its files match the clean copy: fingerprint <code>' + esc(fp.slice(0, 8)) + '</code>.' : '.')) + '</small></p>';
+}
 async function redraw() {     // the album and the table, fresh from this same page
   try {
     const doc = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html');
@@ -319,15 +355,17 @@ async function tick() {
   $('sRound').textContent = v.round; $('sHits').textContent = v.hits; $('sRecord').textContent = v.record; $('sBursts').textContent = v.bursts;
   $('sRewind').textContent = v.last_restore_s ? Number(v.last_restore_s).toFixed(1) + ' s' : 'none yet';
   drawRewind(document.querySelector('.stage'), v.rewind);
+  if (!seenOnce && v.burst && !(v.last && Date.now() / 1000 - v.last.t < 120)) drawBurst(v.burst);
   if (v.last && v.last.t !== lastT) {
     lastT = v.last.t;
     if (seenOnce || Date.now() / 1000 - v.last.t < 120) drawLast(v.last);     // not a stranger's result from hours ago
     if (seenOnce) { deal(); look = true; }
   }
-  const working = v.status === 'working' && v.building;
+  const working = v.status === 'working' && v.building, full = v.left_today === 0;
   $('vStatus').textContent = v.party ? 'A party is on. Watch it live.' : working ? 'The house is building “' + v.building.idea + '”...'
-    : v.wait ? 'Next hit in ' + v.wait + ' s' : 'Pick one thing to add';
-  $('vIdeas').querySelectorAll('button').forEach(b => { b.disabled = !!(v.party || working || v.wait); });
+    : full ? 'That is all the visitor hits for today. They start again at midnight UTC.'
+    : v.wait ? 'Next hit in ' + v.wait + ' s' : 'Pick a decoration. Try to cover the sign!';
+  $('vIdeas').querySelectorAll('button').forEach(b => { b.disabled = !!(v.party || working || v.wait || full); });
   // A burst is counted before its rewind is done. "stuck" and "rewinding" are part of the score here, so the
   // page looks once when the burst is counted (the album), and once more when the rewind has ended: the
   // live page too if the Tree is clean, only the album if the rewind did not work.
@@ -365,7 +403,18 @@ def tree_page(path):
                 raise ValueError("the Tree's answer is too big")
             return 200, body, r.headers.get("Content-Type", "text/html")
     except Exception:
-        return 502, b"<body style='background:#241B5C;color:#fff;font-family:sans-serif'><p>The tree is being rewound...</p></body>", "text/html"
+        if path not in ("", "index.html"):
+            return 502, b"", "text/plain"
+        words = "The Tree is being rewound..." if load_state().get("stuck") else "Waking the Tree..."
+        return 502, WAKING.replace("__WORDS__", words).encode(), "text/html; charset=utf-8"
+
+
+# The live page could not be fetched: a Sprite that was asleep takes a few seconds to wake. This page says so,
+# and looks again by itself every 3 s, a few times.
+WAKING = """<!doctype html><meta charset="utf-8"><body style="margin:0;height:100vh;display:grid;place-items:center;
+background:#241B5C;color:#fff;font:700 44px system-ui,sans-serif"><p>__WORDS__</p>
+<script>var n = +(new URLSearchParams(location.search).get('w') || 0);
+if (n < 6) setTimeout(function () { location.replace('?w=' + (n + 1)); }, 3000);</script></body>"""
 
 
 def public_state():
@@ -373,8 +422,8 @@ def public_state():
     s = load_state()
     keep = ("round", "hits", "record", "bursts", "total_hits", "last_restore_s")
     out = {k: s.get(k) for k in keep}
-    out["events"] = [{k: ("a guest" if k == "player" and v != "A visitor" else v) for k, v in x.items()
-                      if k not in ("city", "ai", "memory", "rewinding")} for x in s["events"]]
+    out["events"] = [{k: ("a guest" if k == "player" and v != "A visitor" else turn.public_metrics(v) if k == "metrics" else v)
+                      for k, v in x.items() if k not in ("city", "ai", "memory", "rewinding")} for x in s["events"]]
     return out
 
 
@@ -499,7 +548,8 @@ class Handler(BaseHTTPRequestHandler):
             if os.path.isfile(full):
                 return self.send(200, open(full, "rb").read(), "audio/mpeg")
         if path == "/api/show":
-            return self.json(200, visitors.view())
+            # caller_seen: whether Fly's proxy said who is asking. Wrong room codes are counted per caller with it.
+            return self.json(200, dict(visitors.view(), caller_seen=bool(caller_of(self))))
         if path == "/state.json":
             return self.send(200, json.dumps(public_state()).encode(), "application/json")
         if path.startswith("/shots/"):
@@ -615,6 +665,9 @@ class Handler(BaseHTTPRequestHandler):
                     return not_host(self)
                 if path.endswith("ask"):
                     return self.json(200, guests.ask(str(body.get("q") or "")))
+                if room.current():
+                    # The guests in the room are in the middle of their turns: the party ends first.
+                    return self.json(409, {"error": "Close the room first, then wipe."})
                 with guests.book_lock():              # also against a test setting the book aside right now
                     # While a test has the real book set aside, only that test may wipe: the host's wipe
                     # would empty the test's copy and leave the real guests in place.
@@ -624,6 +677,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.json(409, {"error": "A test is using the guest book right now. Try again in a few minutes."})
                     space = memory.TEST_PEOPLE if owner else memory.PEOPLE   # the file and the shelf are the same book
                     memory.owe(space)                 # written down with the book's own wipe: a crash after this loses nothing
+                    if not owner:
+                        turn.owe_forget()             # the same for the public hit list
                     count = guests.forget_all(heal_first=False)
                 # The room and the public hit list forget the guests first, then the slower Pinecone copy.
                 # A test wipes only test guests, so the real hit list is left alone then.
@@ -651,4 +706,5 @@ if __name__ == "__main__":
     guests.heal()           # a test that was killed may have left the real guest book aside
     signin.heal()           # or the real sign-in settings
     room.recover()          # a turn that was cut off by a restart has nobody left to finish it
+    room.forget_again()     # and a wipe of the hit list that was cut off is done now
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

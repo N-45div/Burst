@@ -20,6 +20,7 @@ Usage: python3 memory.py status | setup | backfill | rebuild | ask "falling snow
 import json
 import os
 import re
+import secrets
 import sys
 import threading
 import time
@@ -143,8 +144,9 @@ def remember(events):
     return saved
 
 
-def search(text, space, fields, must_have, top_k):
-    """The closest documents on one shelf, by words and by meaning. Never raises."""
+def search(text, space, fields, must_have, top_k, status=None):
+    """The closest documents on one shelf, by words and by meaning. Never raises.
+    status, a dict, gets "down": True when Pinecone did not answer (in time), so a caller can say so."""
     query = " ".join(re.sub(r"[^\w\s'-]", " ", text or "").split())[:300]
     if not base() or not query:
         return []
@@ -156,6 +158,8 @@ def search(text, space, fields, must_have, top_k):
             "fusion": {"type": "rrf"}}, timeout=8)
         if code != 200:
             print("memory: could not search (%s %s)" % (code, json.dumps(out)[:200]), flush=True)
+            if status is not None:
+                status["down"] = True
             return []
         found = []
         for m in out.get("matches") or []:
@@ -164,7 +168,12 @@ def search(text, space, fields, must_have, top_k):
                 found.append({k: f[k] for k in fields if k in f and k != "text"})
         return found
     except Exception as e:
-        print("memory: could not search (%s)" % repr(e)[:200], flush=True)
+        if "timed out" in repr(e).lower():
+            print("memory: the search got no answer from Pinecone within 8 s, so it found nothing this time", flush=True)
+        else:
+            print("memory: could not search (%s)" % repr(e)[:200], flush=True)
+        if status is not None:
+            status["down"] = True
         return []
 
 
@@ -273,7 +282,8 @@ def remember_moment(m, space=PEOPLE):
     text = "%s%s%s came to the party \"%s\" on %s and asked for: %s. The AI built: %s. It %s." % (
         m["who"], " (" + m["relation"] + ")" if m.get("relation") else "", " from " + m["city"] if m.get("city") else "",
         m["party"], m["day"], m["wish"], m.get("built", ""), "held" if m.get("held") else "burst the page")
-    doc = {"_id": "m-%d-%s" % (int(time.time() * 1000), re.sub(r"\W", "", m["who"].lower())[:20]), "text": text[:700],
+    # The id is random: a guest's name is in the moment's own fields, which the wipe takes, and never in its id.
+    doc = {"_id": "m-%d-%s" % (int(time.time() * 1000), secrets.token_hex(4)), "text": text[:700],
            "who": m["who"][:40], "relation": (m.get("relation") or "")[:40], "city": (m.get("city") or "")[:40],
            "party": m["party"][:60], "day": m["day"], "wish": m["wish"][:300], "built": (m.get("built") or "")[:120],
            "held": bool(m.get("held"))}
@@ -287,14 +297,14 @@ def remember_moment(m, space=PEOPLE):
     return 0
 
 
-def moments(question, top_k=5, space=PEOPLE):
+def moments(question, top_k=5, space=PEOPLE, status=None):
     """The party moments closest in meaning to a question, such as "who brought something cold?".
 
     Nothing while a wipe of that shelf is still owed: a wiped guest is never an answer.
     """
     if not base() or not clear(space):
         return []
-    return search(question, space, MOMENT_FIELDS, "who", top_k)
+    return search(question, space, MOMENT_FIELDS, "who", top_k, status)
 
 
 def odds(text=None, found=None):

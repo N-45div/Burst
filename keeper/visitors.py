@@ -86,7 +86,8 @@ def view():
         # "stuck" is true while the Tree is being rewound, and after a rewind that did not work.
         out.update(round=s["round"], hits=s["hits"], record=s["record"], bursts=s["bursts"],
                    last_restore_s=s.get("last_restore_s"), stuck=bool(s.get("stuck")),
-                   rewinding=any(e.get("rewinding") for e in s["events"][-5:]), rewind=room.rewind_of(s["events"]))
+                   rewinding=any(e.get("rewinding") for e in s["events"][-5:]), rewind=room.rewind_of(s["events"]),
+                   burst=room.last_burst(s["events"]))
     except Exception:
-        out.update(round=1, hits=0, record=0, bursts=0, last_restore_s=None, stuck=False, rewinding=False, rewind=None)
+        out.update(round=1, hits=0, record=0, bursts=0, last_restore_s=None, stuck=False, rewinding=False, rewind=None, burst=None)
     return out

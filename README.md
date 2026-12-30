@@ -1,12 +1,32 @@
 # Burst
 
-**Friends in different places decorate one page together, to celebrate anything. Tell the AI what to add. If the page breaks, the whole computer goes back in time.**
+**A personal party host that remembers who came last time.** Friends in different places decorate one live page together, to celebrate anything: a birthday, a new year, Christmas. On your turn you tell the AI one thing to add, and it writes the code. Every wish adds one more decoration; nothing is ever removed. When the page finally breaks, it bursts, **whoever broke it wins the round**, and the whole computer goes back in time.
 
-Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (26 Dec 2026 to 1 Jan 2027). It is an agent that runs on Fly.io Sprites and uses Sprites connectors.
+**Playing alone?** Open the demo, pick a decoration, and try to cover the sign.
+
+**Try it:** https://burst-keeper-bizim.sprites.app · **See a party:** [real screens and the voice](https://burst-keeper-bizim.sprites.app/#party) · **Source:** this repository
+
+Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (26 Dec 2026 to 1 Jan 2027). It is an agent that runs on two Fly.io Sprites and uses three Sprites connectors: Ollama, Pinecone and Deepgram.
+
+```text
+Phones, TV and public visitors
+              |
+        Keeper Sprite
+   Host, memory, score, checks
+   Ollama · Pinecone · Deepgram
+              |
+    Four named service grants
+              |
+         Tree Sprite
+    Private website and files
+    No keys · Internet denied
+              |
+       Checkpoint restore
+```
 
 > This README says what works today. The full notes, day by day, are in [PLAN.md](PLAN.md).
 
-**Demo:** https://burst-keeper-bizim.sprites.app. The Keeper's page is public; the Tree it shows stays private, and the Keeper passes its page on. The public page shows what a party looks like (real screens, with made-up guests) and has a button to hear the big screen's voice. The host screen (`/host`) needs the host's WorkOS sign-in or the secret host link.
+The Keeper's page is public; the Tree it shows stays private, and the Keeper passes its page on. The public page shows what a party looks like (real screens, with made-up guests) and has a button to hear the big screen's voice. The host screen (`/host`) needs the host's WorkOS sign-in or the secret host link.
 
 ## How a party works
 
@@ -14,13 +34,24 @@ Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (
 2. Friends join on their phones: scan the QR code, open the invite link, or type the 4-letter code. They can add their city, and it lights up on a map.
 3. On your turn you tell the AI one thing to add: balloons, a marching band, falling snow.
 4. The AI writes real code into the live page. A real browser then checks the page: does it load, is it fast, can the sign still be read, is it made only of its own things?
-5. If the check fails, the page **bursts**. The whole computer is restored from a checkpoint in about 3 seconds, and proven clean. The big screen and the public page show it happen: "Going back in time" with a running clock, then "Back in 3.1 s" and the fingerprint that proves it.
+5. If the check fails, the page **bursts**, and the one whose wish broke it wins the round. The Tree's Sprite is restored from a checkpoint in about 3 seconds. Then its page files and its attic are checked against the clean copy. The big screen and the public page show it happen: "Going back in time" with a running clock and the photo of the page as it burst, then "Back in 3.1 s" and the fingerprint that proves it.
 
-**If the AI cannot be reached** (no allowance left, no answer), the party does not stop. The house builds the wish from its own party box: hand-written pictures and moves, chosen by the words of the wish. The screen says "the house built this". The same check still decides a burst.
+**If the AI cannot be reached** (no allowance left, no answer), the party does not stop. The house builds the wish from its own party box: hand-written pictures and moves, chosen by the words of the wish. The screen says "the house built this". The same check still decides a burst. While the AI's allowance is used up, the public page says so at the top and in the footer, all the time.
 
-## No room code? Have a go
+**A burst is never faked.** A Sprite that was asleep takes a few seconds to wake. So the Keeper waits for the Tree's page to answer before it adds a decoration. If the check could not load the page at all, it looks once more after the Tree answers. A page that still cannot be checked does not count: nobody wins, and the page is put back as it was. If even that cannot be done, the whole Tree goes back to the start of the round, still with no winner.
 
-The show page has a corner for a visitor who is alone. Pick one of six ideas, and the house builds it into the live page. Keep going until the page bursts and the computer goes back in time. A visitor's hit never asks the AI, so it costs nothing, and no words typed by a stranger ever reach the page.
+## Why this needs Sprites
+
+- **Whole-computer rewind.** Every hit leaves some mess outside the page: scraps of wrapping paper, real files in the Tree's attic folder, more with every hit. Burst leaves these scraps on purpose, so there is always something outside the page to take back. Git could put the page back; a checkpoint puts the whole machine back (its files come back and its services start again). A fingerprint of the page's files and of the attic proves each rewind, and the burst card says how many files outside the page the rewind took away. The self-test also runs a command on the Tree that leaves a file outside the page's folder, and checks that the rewind takes it away. The AI itself only writes the page: it is never given a shell on the Tree. In the public score on 30 Dec, the last 49 of the 79 bursts so far were all restored and proven, in 3.0 s at the median (2.3 s fastest, 6.4 s slowest).
+- **Two Sprites, no keys.** The *Tree* serves the page that gets wrecked. It has no keys, no connectors and no internet. The *Keeper* runs the agent and controls the Tree through four service grants (`sprite.exec`, `sprite.checkpoint`, `sprite.restore` and `http`). Neither Sprite holds a partner key or a Fly token; the Keeper keeps only its own host link and the hashes of sign-ins.
+- **Where AI-written code runs.** On the Tree, in a sandboxed frame in each viewer's browser, and in the check's browser on the Keeper. That browser may load the Tree's own address and nothing else. A page that asks any other address for a picture, a script or a new page **bursts**, because a viewer's browser would not refuse it. The self-test has a page that tries to leave, and proves it cannot and that it bursts.
+- **Connectors.** The model is reached through the Ollama connector, so the key never sits on a Sprite. The Pinecone memory and the Deepgram voice go through their connectors too, so no Sprite holds any of those keys.
+- **The host signs in with WorkOS, and no secret is on the Sprite for that either.** Guests never sign in. The host does, because the host screen controls the guest book. The Keeper uses WorkOS AuthKit with PKCE. Each sign-in makes a one-time random secret. The sign-in link carries only its hash; the browser keeps the secret in a short cookie, and the Keeper sends it to WorkOS once, when it trades the code. So no WorkOS client secret is needed: the Keeper holds the public Client ID and nothing else. Setup prints a one-time claim link: whoever signs in with it, within 30 minutes, becomes the host, and nobody else ever can. Each browser keeps its own sign-in in a short cookie, so strangers starting sign-ins fill nothing on the Keeper. WorkOS asks for the password at every sign-in, because the host screen is often a shared TV.
+- **Sleep and schedule.** Both Sprites sleep when idle. A Sprite automation wakes the Keeper for a lone turn every 15 minutes. One turn runs at a time, under a lock the system lets go of when the turn ends.
+
+## No room code? Play alone
+
+The show page has a corner for a visitor who is alone. Before anything happens, it shows the last real burst: its photo, why it burst and how fast the Tree came back. Pick one of six ideas, and the house builds it into the live page. Keep going until the page bursts and the computer goes back in time. A visitor's hit never asks the AI, so it costs nothing, and no words typed by a stranger ever reach the page.
 
 When a page bursts, the last version that survived is kept. The burst card links to it, so the people who built it can keep it.
 
@@ -34,11 +65,13 @@ Some people do not always remember who came last time. So the big screen does th
 
 A guest can say who they are when they join. The next time, a first name is enough. The host can ask the book things like "who brought the snowman?" or "who came last time?".
 
-What it asks for: a first name, what the guest says they are, a city, and it keeps what they asked for. It never asks for a family name, an address, a photo or anything about health. It keeps only the first word of the name, and no city with numbers in it. It cannot check everything people type.
+**Pinecone finds the answer by meaning.** Each moment of a party (who came, who they are, from where, what they asked for and what was built) is saved as one sentence in a Pinecone index through the Sprites connector. Pinecone searches it by words and by meaning at once, so "who brought something cold?" finds the snowman. The closest answer is shown first, the others smaller. If Pinecone does not answer in time, the book answers by matching words and says so. A second shelf remembers the decorations of the Tree's own turns, when no party is on, and whether they burst (not the public page's visitor hits, and never a party guest's wish); before a wish, a guest's phone can ask it how many things like it the Tree has seen, and how many of them burst.
 
-A guest's name is shown only inside the party room. The public page says "a guest asked". Only the host can ask the book. One button wipes it, and the same button takes the guests' wishes, photos and kept pages out of the public hit list. When a party ends, its page comes off the live page: nobody else adds to it.
+What it asks for: a first name, what the guest says they are, a city, and it keeps what they asked for. It also keeps the party's sign words, the day, and what was built. A second guest with a name already in the room ("Maya 2") is someone else: the book is not asked about her, and nothing of hers is written under the first Maya's name. It never asks for a family name, an address, a photo or anything about health. It keeps only the first word of the name, and no city with numbers in it. It cannot check everything people type.
 
-When no party is on, the Christmas tree gets one decoration every 15 minutes. The AI builds one of them an hour and the house builds the others, so the AI's allowance is kept for parties. The AI is asked at most 150 times a day in all; after that the house builds everything until the next day. The footer of the public page says how many of today's turns the AI built.
+A guest's name is shown only inside the party room. The public page says "a guest asked". Only the host can ask the book. One button wipes it (close the room first), and the same button takes the guests' wishes, photos, kept pages and the party's sign words out of the public hit list. If that is cut off halfway, the next turn outside a party finishes it, always before a new party starts. When a party ends, its page comes off the live page: nobody else adds to it.
+
+When no party is on, the Christmas tree gets one decoration every 15 minutes. The AI builds one of them an hour and the house builds the others, so the AI's allowance is kept for parties. The AI is asked at most 150 times a day in all; after that the house builds everything until the next day. The footer of the public page says how many of today's turns the AI built, or that its allowance has run out.
 
 ![The host screen during a birthday party](docs/birthday-host.jpg)
 
@@ -53,18 +86,9 @@ A party screen is hard for some guests: small text across a room, a phone keyboa
 
 The voice is Deepgram's newest, Flux TTS (`/v2/speak`, the featured voice `flux-sienna-en`); the ear is Nova-3 (`/v1/listen`). Both go through the connector, so the Deepgram key is never on a Sprite.
 
-What it costs, and who can make it work: only the host screen (signed in, or opened with the host's secret link) can make Burst speak, and only the guest whose turn it is can send a recording. The Keeper checks that before it takes in the recording, so nobody else can make it take in a big upload, and it takes in two at most at once. The public page cannot reach either: its "Hear the big screen" button plays three lines that were made once, with made-up guests. While its sound is off, the screen asks for the words only, which cost nothing. Each line is made from what the room knows (no screen can make it say other words), and a line is paid for once per party. A guest gets 12 recordings a party (counted by name), a party 80 recordings and 12,000 spoken characters, and a day has a budget of 25,000 spoken characters, 200 recordings and 20 minutes of listening. Before a recording is sent, it is counted at the longest a phone's recording of that size could be; afterwards the count is put right with what Deepgram heard. (A strange recording made by hand could go past the day's budget once: one that lasts over 30 seconds, or that Deepgram is too slow to hear, closes the day's listening.) When Deepgram says no (no credit, too many calls), the voice rests for 15 minutes and the party carries on in text.
+What it keeps: Burst keeps no recording, ever, and writes no words that were said or heard into its logs. The last 40 spoken lines stay in the Keeper's memory, for the party only, so a line said again is free; they are gone when the party ends or the guest book is wiped. What Deepgram itself keeps is Deepgram's rules; Burst leaves Deepgram's model-improvement setting (`mip_opt_out`) at its default, because Deepgram says turning it off changes the price. Guests are told on the join page that the big screen may say their name, who they are to the host, their city and their wish, and that the voice is Deepgram's.
 
-What it keeps: Burst keeps no recording, ever, and writes no words that were said or heard into its logs. A spoken line stays in the Keeper's memory for the party only, and is gone when the party ends or the guest book is wiped. What Deepgram itself keeps is Deepgram's rules; Burst leaves Deepgram's model-improvement setting (`mip_opt_out`) at its default, because Deepgram says turning it off changes the price. Guests are told on the join page that the big screen may say their name, who they are to the host, their city and their wish, and that the voice is Deepgram's.
-
-## Why this needs Sprites
-
-- **Whole-computer rewind.** The AI may write files and run commands, not only HTML. And every hit leaves some mess outside the page: scraps of wrapping paper, real files in the Tree's attic folder, more with every hit. Git could put the page back; a checkpoint puts the whole machine back. A fingerprint of the page's files and the attic proves each rewind, and the burst card says how many files outside the page the rewind took away. The self-test also leaves a file outside the page's folder, and checks that the rewind takes it away.
-- **Two Sprites, no keys.** The *Tree* serves the page that gets wrecked. It has no keys, no connectors and no internet. The *Keeper* runs the agent and controls the Tree through Sprite grants. No Fly token is on either Sprite.
-- **Where AI-written code runs.** On the Tree, in a sandboxed frame in each viewer's browser, and in the check's browser on the Keeper. That browser may load the Tree's own address and nothing else. A page that asks any other address for a picture, a script or a new page **bursts**, because a viewer's browser would not refuse it. The self-test has a page that tries to leave, and proves it cannot and that it bursts.
-- **Connectors.** The model is reached through the Ollama connector, so the key never sits on a Sprite. The Pinecone memory and the Deepgram voice go through their connectors too, so no Sprite holds any of those keys.
-- **The host signs in with WorkOS, and no secret is on the Sprite for that either.** Guests never sign in. The host does, because the host screen controls the guest book. The Keeper uses WorkOS AuthKit with PKCE: each sign-in makes a one-time random secret on the Keeper, and only its hash goes to WorkOS. The Keeper holds the public Client ID and nothing else. Setup prints a one-time claim link: whoever signs in with it, within 30 minutes, becomes the host, and nobody else ever can. Each browser keeps its own sign-in in a short cookie, so strangers starting sign-ins fill nothing on the Keeper. WorkOS asks for the password at every sign-in, because the host screen is often a shared TV.
-- **Sleep and schedule.** Both Sprites sleep when idle. A Sprite automation wakes the Keeper for each turn.
+**What the voice costs, and who can make it work.** Only the host screen (signed in, or opened with the host's secret link) can make Burst speak, and only the guest whose turn it is can send a recording. The Keeper checks that before it takes in the recording, so nobody else can make it take in a big upload, and it takes in two at most at once. The public page cannot reach either: its "Hear the big screen" button plays three lines that were made once, with made-up guests. While its sound is off, the screen asks for the words only, which cost nothing. Each line is made from what the room knows (no screen can make it say other words), and a line is paid for once per party. A guest gets 12 recordings a party (counted by name), a party 80 recordings and 12,000 spoken characters, and a day has a budget of 25,000 spoken characters (a line that would go past it is not said), 200 recordings and 20 minutes of listening. Before a recording is sent, it is counted at the longest a phone's recording of that size could be; afterwards the count is put right with what Deepgram heard. (A strange recording made by hand could go past the day's budget once: one that lasts over 30 seconds, or that Deepgram is too slow to hear, closes the day's listening.) When Deepgram says no (no credit, too many calls), the voice rests for 15 minutes and the party carries on in text.
 
 ## What is in this repository
 
@@ -72,7 +96,7 @@ What it keeps: Burst keeps no recording, ever, and writes no words that were sai
 |---|---|
 | `tree/` | The page that gets decorated, and the small tool that applies one decoration |
 | `keeper/turn.py` | One turn: ask the AI, apply, check, burst and rewind |
-| `keeper/decorators.py` | Asks the AI for one decoration, through the Ollama connector |
+| `keeper/decorators.py` | Asks the AI for one decoration (the page only, never a shell), through the Ollama connector |
 | `keeper/housekit.py` | The house's party box: builds a wish with no AI, when the AI cannot be reached |
 | `keeper/check.py` | The check, in a real headless browser |
 | `keeper/room.py`, `keeper/pages/` | The party room, the phone page and the host screen |
@@ -107,11 +131,12 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 6. Cut the Tree off from the internet: `bash scripts/sp.sh POST /sprites/burst-tree/policy/network '{"rules":[{"domain":"*","action":"deny"}]}'`
 7. Give the Keeper its browser: `bash scripts/ex.sh burst-keeper "pip install --quiet playwright pillow && playwright install --with-deps chromium" 600000`
 8. In the Fly dashboard, add the Ollama, Pinecone and Deepgram connectors for Sprites whose name starts with `burst-keeper`. Each key is typed into Fly's form and nowhere else. Then make the voice samples once: `bash scripts/ex.sh burst-keeper "cd /home/sprite/keeper && python3 samples.py"`.
-9. Make the first clean checkpoint and play one turn: `bash scripts/ex.sh burst-keeper "cd /home/sprite/keeper && python3 turn.py" 300000`
-10. The schedule, one lone turn every 15 minutes:
+9. Make the Pinecone index once: `bash scripts/ex.sh burst-keeper "cd /home/sprite/keeper && python3 memory.py setup"`. Make the Keeper's address public, so phones and WorkOS can reach it: `bash scripts/sp.sh PUT /sprites/burst-keeper '{"url_settings":{"auth":"public"}}'`.
+10. Make the first clean checkpoint and play one turn: `bash scripts/ex.sh burst-keeper "cd /home/sprite/keeper && python3 turn.py" 300000`
+11. The schedule, one lone turn every 15 minutes:
     `bash scripts/ex.sh burst-keeper "sprite-env automation create turn --cron '*/15 * * * *' --exec --timeout 300 --after sleep_if_woken -- /bin/sh -lc 'cd /home/sprite/keeper && python3 turn.py >> data/turn.log 2>&1'"`
-11. The host's secret link: `bash scripts/hostlink.sh`.
-12. Host sign-in (optional). Make a free WorkOS account and use its **staging** environment (no card needed). Take the Client ID from Applications, then:
+12. The host's secret link: `bash scripts/hostlink.sh https://YOUR-KEEPER-ADDRESS` (it prints the link; never paste it anywhere public).
+13. Host sign-in (optional). Make a free WorkOS account and use its **staging** environment (no card needed). Take the Client ID from Applications, then:
     `bash scripts/ex.sh burst-keeper "cd /home/sprite/keeper && python3 signin.py setup CLIENT_ID https://YOUR-KEEPER-ADDRESS"`
     It prints the three addresses to add in WorkOS (Applications, Default app, Redirects), and a one-time claim link. Open the claim link within 30 minutes and sign in: that makes you the host. Then turn sign-up off in WorkOS. `python3 signin.py reset-host` ends every host cookie and prints a new claim link.
 
@@ -123,12 +148,11 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 - The check looks at one screen size (1280 by 720).
 - The check looks at a page for about 4 seconds. A page that waits longer and then sends its own frame to another address is not caught. It can load nothing from there into the party's page: every viewer's browser is told to load the page's own files only. That limit was tried in Chromium, not in Safari or Firefox.
 - While a wish is being checked, the open `/tree/` view already shows it for a few seconds. The big screen and the phones load the live view again only when the turn has finished.
-- Wrong room codes are counted for each caller only if the proxy in front tells the Keeper who is calling (the `Fly-Client-IP` header). That has not been checked on a public page yet. Without it there is one shared limit.
+- Wrong room codes, and sign-in tries, are counted for each caller because Fly's proxy tells the Keeper who is calling (the `Fly-Client-IP` header). Checked on the public page on 30 Dec: `/api/show` says `caller_seen: true`. Without that header there would be one shared limit.
 - A wish that is still being built at the moment a party runs out of time is not written in the guest book.
 - Pinecone answers by meaning, so a question always gets its closest few moments, even when none is a good match.
 - The host sign-in was tested with a stand-in WorkOS on the Keeper, which checks the PKCE secret the way WorkOS does, and then once for real: on 29 Dec the owner signed in through the real WorkOS (staging, with Google) and landed on the host screen. The real WorkOS took the code trade with no secret, as its reference says. Self sign-up is now off in WorkOS.
 - While a sign-in test runs, the real sign-in settings are set aside, so the host signs in with the secret link for those two minutes. The same link is the way in if someone floods the sign-in.
-- The per-caller sign-in limit needs Fly's proxy to say who is calling (`Fly-Client-IP`). Without it, only the shared backstop of 600 a minute is left.
 
 ## Built with AI help
 

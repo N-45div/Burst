@@ -240,6 +240,9 @@ def speak(text, charge=None, still=None):
         why = why_not()
         if why:
             raise Quiet(why)
+        with LOCK:
+            if spent()["chars"] + len(text) > DAY_CHARS:     # this line too must fit in today's share
+                raise Quiet("The voice has said enough for today.")
         if charge:
             charge(len(text))
         with LOCK:

@@ -128,7 +128,7 @@ def find(city):
         # The name shown is what the player typed, not anything the AI wrote.
         return {"name": city.title(), "lat": round(lat, 1), "lon": round(lon, 1), "tz": tz}
     except decorators.Unreachable as e:
-        print("places: %s, so %r gets no light on the map" % (e, city), flush=True)
+        print("places: %s, so a town gets no light on the map" % e, flush=True)     # the town is not written in the log
         return {"name": city.title() if city.islower() else city, "lat": None, "lon": None, "tz": ""}
     except Exception as e:
         print("places: could not look up a city (%s)" % repr(e)[:160], flush=True)

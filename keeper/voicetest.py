@@ -118,8 +118,14 @@ def real_party():
     return turn.party_is_on() or bool(turn.load_state().get("party"))
 
 
+PUBLIC = "burst-keeper-bizim.sprites.app"      # where the real host screen lives
+
+
 def picture(page, name, part=None):
-    """A real screen for the public page's "What a party looks like" (web.PICTURES), with made-up guests."""
+    """A real screen for the public page's "What a party looks like" (web.PICTURES), with made-up guests.
+    Taken only when BURST_PICTURES=1."""
+    if os.environ.get("BURST_PICTURES") != "1":
+        return          # the public page's pictures were checked by eye: only a run that asks for new ones replaces them
     if real_party():
         print("   (no picture %s: a real party is on the Tree)" % name)
         return
@@ -127,6 +133,12 @@ def picture(page, name, part=None):
         folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "pics")
         os.makedirs(folder, exist_ok=True)
         page.wait_for_timeout(900)                                  # let the cards finish coming in
+        if "/host" in page.url:
+            # This test's server runs on 127.0.0.1. The real host screen shows the Keeper's own address, and its
+            # code leads there: the picture shows that. (The screen's next look writes into a hidden copy.)
+            page.evaluate("""p => { const w = document.getElementById('where'), ghost = w.cloneNode();
+                ghost.hidden = true; w.id = 'whereShown'; w.textContent = p + '/play'; w.after(ghost);
+                document.getElementById('qr').innerHTML = qrSvg('https://' + p + '/play#' + document.getElementById('code').textContent); }""", PUBLIC)
         (page.locator(part) if part else page).screenshot(path=os.path.join(folder, name + ".tmp.jpg"), type="jpeg", quality=82)
         os.replace(os.path.join(folder, name + ".tmp.jpg"), os.path.join(folder, name))
     except Exception as e:
@@ -136,7 +148,8 @@ def picture(page, name, part=None):
 def party(**change):
     """Write the test's room: Ada from Pune (found on the map) and Ben (his town was never found)."""
     now = time.time()
-    r = {"open": True, "code": "TEST", "sign": "Happy Birthday Maya", "picture": "\U0001F382", "dressed": False,
+    # The Tree is not dressed for this room, so its sign is the Tree's own: "Merry Christmas", under a tree.
+    r = {"open": True, "code": "XMAS", "sign": "Merry Christmas", "picture": "\U0001F384", "dressed": False,
          "opened": now - 600, "closes": now + 900, "day": "2026-12-29", "turn": 0, "status": "idle",
          "building": None, "last": None, "wishes_used": 0,
          "players": [{"id": ADA, "name": "Ada", "seen": now, "wins": 0, "book": "Ada", "polled": True, "city": "Pune",
@@ -309,7 +322,7 @@ def server_checks():
     code, out = ask("/api/host/say", {"about": "recap"}, host=True)
     text = out.get("text", "")
     print("    recap: " + text)
-    check("the recap says the party and who came from where", text.startswith("What a party! Happy Birthday Maya! 2 friends came, from Pune."), text[:90])
+    check("the recap says the party and who came from where", text.startswith("What a party! Merry Christmas! 2 friends came, from Pune."), text[:90])
     check("the recap counts this party's wishes only, a wiped one too", "You made 5 wishes. The page held 2 of them and burst 3 times." in text)
     check("the recap says who burst it, never a wiped guest", "Ada burst it, asking for a dancing cat." in text
           and "Ben burst it, asking for a rocket." in text and text.count("burst it") == 2)
@@ -572,7 +585,7 @@ def browser_checks():
             recap = host.inner_text("#recapBox")
         except Exception:
             recap = ""
-        check("the recap button shows the recap and says it", "What a party! Happy Birthday Maya!" in recap, recap[:80])
+        check("the recap button shows the recap and says it", "What a party! Merry Christmas!" in recap, recap[:80])
         host.wait_for_function("voiceNow === null", timeout=15000)
         deepgram["sound"] = LONG
         party(welcome={"name": "Cleo", "who": "", "city": "", "back": False, "t": time.time()})

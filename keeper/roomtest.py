@@ -60,6 +60,8 @@ def main():
     ben = call("/api/join", {"code": code, "name": "Ben"})[1]
     twin = call("/api/join", {"code": code, "name": "Ada"})[1]
     check("two players can join, and a second Ada gets her own name", bool(ada.get("token")) and bool(ben.get("token")) and twin.get("name") == "Ada 2", twin.get("name"))
+    w = call("/api/host/room", host=key)[1].get("welcome") or {}
+    check("the second Ada is someone else: never greeted with the first Ada's visits", w.get("name") == "Ada 2" and not w.get("back"), json.dumps(w)[:100])
     check("it is the first player's turn", call("/api/room", token=ada["token"])[1].get("your_turn") is True)
     def turn_of():
         return call("/api/host/room", host=key)[1].get("turn_name")

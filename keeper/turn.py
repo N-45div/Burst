@@ -7,7 +7,7 @@
   4. Pass: the hit counts. Fail: the piñata bursts and the tree is rewound.
 
 The keeper holds no Fly token. It drives the tree with `sprite-env sprite ...`,
-which works because of three grants: sprite.exec, sprite.checkpoint, sprite.restore.
+which works because of its grants: sprite.exec, sprite.checkpoint and sprite.restore (and http, to look at the page).
 """
 import base64
 import datetime
@@ -24,6 +24,11 @@ import decorators
 import housekit
 import memory
 
+try:
+    import fcntl                      # the Keeper (Linux): a real lock, which the system lets go when a turn ends
+except ImportError:
+    fcntl = None
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "data")
 SHOTS = os.path.join(DATA, "shots")
@@ -39,6 +44,7 @@ SITE = "/home/sprite/tree/site"
 # next to the site. Git could put the page back; only the Sprite's rewind takes the attic back too.
 ATTIC = "/home/sprite/attic"
 SCRAPS = 10              # files a hit leaves, times its number in the round
+BEFORE = "/tmp/burst-before-%s.html"   # on the Tree: the page as it was before this hit, to put back a hit that cannot be checked
 
 
 def now():
@@ -92,6 +98,36 @@ def page_answers():
         return False
 
 
+def wake_tree(secs=20):
+    """True once the Tree's page answers. A Sprite that was asleep takes a few seconds to wake up."""
+    end = time.time() + secs
+    while True:
+        if page_answers():
+            return True
+        if time.time() >= end:
+            return False
+        time.sleep(1)
+
+
+def undecided(result):
+    """True when the check did not really get to judge the page: it never loaded, or the check itself broke.
+    A Tree that is still waking up looks like that too, so it is looked at again before anything counts."""
+    if result.get("ok"):
+        return False
+    if result.get("reason") in ("the check could not run", "the page froze"):
+        return True
+    status = (result.get("metrics") or {}).get("status")
+    return "loads" in (result.get("failed") or []) and status in (None, 0, 502, 503, 504)
+
+
+def public_metrics(m):
+    """What the check measured, without the sign's own words (a party's sign may name someone)."""
+    m = dict(m or {})
+    if isinstance(m.get("sign"), dict):
+        m["sign"] = {k: v for k, v in m["sign"].items() if k != "text"}
+    return m
+
+
 def tree_hash():
     """A fingerprint of every file in the tree's site folder, and of every file in the attic.
     A clean tree has no attic, and then the fingerprint is the site folder's alone."""
@@ -113,13 +149,16 @@ def rewind(state):
         code, out, err = sprite_env("sprite", "restore", TREE, state["base_checkpoint"])
         if code != 0:
             print("restore try %d failed: %s" % (attempt, (out + err)[-300:].strip()))
+        answered = False
         for _ in range(20):
             time.sleep(1)
             if page_answers():
+                answered = True
                 break
-        if tree_hash() == state.get("base_hash"):
+        # Back means both: the page answers again, and every file matches the clean copy.
+        if answered and tree_hash() == state.get("base_hash"):
             return True, round(time.time() - start, 1), attempt
-        print("restore try %d: the tree is not clean yet" % attempt)
+        print("restore try %d: the tree is %s" % (attempt, "not clean yet" if answered else "not answering yet"))
         time.sleep(3)
     return False, round(time.time() - start, 1), 4
 
@@ -220,6 +259,8 @@ def forget_people():
     party_rounds = {e["round"] for e in events if guest_turn(e)}
     known_rounds = {e["round"] for e in events}
     for e in events:
+        if e.get("metrics"):
+            e["metrics"] = public_metrics(e["metrics"])     # a party's sign may name a guest
         if e.get("player") and e["player"] != "A visitor":
             e["name"], e["guest"] = "a guest's wish", True
             for k in ("player", "wish", "city"):
@@ -262,8 +303,32 @@ def forget_people():
         open(os.path.join(DATA, "turn.log"), "w").close()      # the log names the decorations too
     except OSError:
         pass
+    try:
+        os.remove(owed_path())                # done: nothing is owed any more
+    except OSError:
+        pass
     print("the guests were taken out of the hit list")
     return 0
+
+
+def owed_path():
+    """Where the note "a wipe of the hit list is still owed" lives (found when used: the tests point DATA elsewhere)."""
+    return os.path.join(DATA, "forget.owed")
+
+
+def owe_forget():
+    """Written down before the hit list forgets the guests. If that is cut off, the next turn while no party
+    is on (or the web server, when it starts with no party on) does it again."""
+    try:
+        os.makedirs(DATA, exist_ok=True)
+        with open(owed_path(), "w") as f:
+            f.write(now())
+    except OSError:
+        pass
+
+
+def forget_owed():
+    return os.path.exists(owed_path())
 
 
 def guest_turn(e):
@@ -371,7 +436,7 @@ def dress(sign, emoji):
     state["party"] = {"sign": sign, "emoji": emoji, "home_checkpoint": home[0], "home_hash": home[1]}
     state["sign"] = sign
     save_state(state)
-    print("the page now says: %s %s" % (sign, emoji))
+    print("the page now has the party's own sign (%d characters) and %s" % (len(sign), emoji))
     return 0
 
 
@@ -412,6 +477,63 @@ def new_base(path, why):
     return 0
 
 
+def put_back(page_html, stamp):
+    """Undo a hit that could not be checked: the page as it was before it, and no scraps of it in the attic.
+    True only when the page is proven to be as it was."""
+    # The copy made on the Tree just before this hit (a long page would not fit in one command). cmp proves the
+    # page is that copy again; when the Keeper read the page before the hit, it checks against that too.
+    before = BEFORE % stamp
+    code, out = tree_exec("cp {b} {site}/index.html && rm -f {attic}/{s}-*.txt && cmp -s {b} {site}/index.html && echo put"
+                          .format(b=before, site=SITE, attic=ATTIC, s=stamp))
+    back = code == 0 and out.strip().endswith("put")
+    if back and page_html:
+        again, after = tree_exec("cat " + SITE + "/index.html")
+        back = again == 0 and after == page_html
+    if back:
+        try:
+            os.remove(os.path.join(SHOTS, stamp + ".jpg"))      # no turn is written down, so its photo goes too
+        except OSError:
+            pass
+    return back
+
+
+def no_contest(state, page_html, stamp, why="the page could not be checked"):
+    """A hit that could not be checked, and not even put back (or a Tree whose page stopped answering). Nobody
+    wins on that either: the round ends here, with no winner, and the whole Tree goes back to its start."""
+    if state["hits"]:
+        kept = keep_page(state, page_html) if page_html else ""
+        state["events"].append({"t": now(), "kind": "note", "round": state["round"], "hit": state["hits"], "keep": kept,
+                                "name": why, "by": "the keeper", "ok": True, "reason": "", "metrics": {}, "shot": ""})
+        state["round"] += 1
+        state["hits"] = 0
+    state["last_miss"] = {"t": now(), "why": why}
+    state["stuck"] = True          # if this turn is cut off now, the next one rewinds first
+    state.pop("pending", None)
+    state.pop("unanswered", None)
+    save_state(state)
+    if stamp:
+        try:
+            os.remove(os.path.join(SHOTS, stamp + ".jpg"))
+        except OSError:
+            pass
+    back, secs, tries = rewind(state)       # a restore also starts the Tree's own services again
+    state["stuck"] = not back
+    if back:
+        state["last_restore_s"] = secs
+        settled(state, secs)
+    save_state(state)
+    print("NO CONTEST: %s, so this hit does not count. Nobody won: the Tree went back to the start of the round "
+          "(%s in %.1f s)." % (why, "proven clean" if back else "REWIND FAILED", secs))
+
+
+def still_asleep(state):
+    """The Tree's page did not answer again. True once that has gone on too long (3 turns in a row, or 10
+    minutes): then it is not just waking up, and the whole Tree is put back, which starts its services again."""
+    u = state.setdefault("unanswered", {"since": time.time(), "n": 0})
+    u["n"] += 1
+    return u["n"] >= 3 or time.time() - u["since"] > 600
+
+
 def turn(wish=None, player=None, city=None, visitor=False):
     """One turn. With a wish it is a party turn; without one the AI plays alone.
 
@@ -443,15 +565,30 @@ def turn(wish=None, player=None, city=None, visitor=False):
             print("STUCK: the tree could not be rewound. No turn played.")
             return 1
         state["stuck"] = False
+        state.pop("pending", None)
         settled(state, secs)
         save_state(state)
         print("the tree is clean again after %.1f s" % secs)
+
+    # A hit that was cut off before it was written down is still on the page, unchecked: put it back first.
+    if state.get("pending"):
+        stamp = state["pending"]
+        if put_back(None, stamp):
+            state.pop("pending", None)
+            save_state(state)
+            print("a hit that was cut off (%s) was put back" % stamp)
+        else:
+            no_contest(state, None, stamp, "a hit was cut off before it could be checked")
+            if state.get("stuck"):
+                return 1
 
     # Ask the memory first: the closest things ever tried, and what they did to the tree.
     # For a wish, close to the wish. Alone, close to what is on the tree now.
     on_tree = [e["name"] for e in state["events"]
                if e["round"] == state["round"] and e["ok"] and e.get("kind") != "note"]
-    past = [] if visitor else memory.recall(wish or " ".join(on_tree[-3:]) or "christmas tree decoration")
+    # Alone, only the AI reads it: when the house builds this turn, nothing is asked.
+    ask = not visitor and (wish or decorators.may_ask())
+    past = memory.recall(wish or " ".join(on_tree[-3:]) or "christmas tree decoration") if ask else []
 
     page_code, page_html = tree_exec("cat " + SITE + "/index.html")
     code = page_code
@@ -468,26 +605,66 @@ def turn(wish=None, player=None, city=None, visitor=False):
         print("MISS: no decoration this turn (%s)" % str(e)[:200])
         return 0
 
+    # A Tree that is still waking up would fail the check for that alone. Its page must answer first.
+    if not wake_tree():
+        if still_asleep(state):
+            no_contest(state, None, None, "the Tree's page stopped answering")
+            return 0
+        state["last_miss"] = {"t": now(), "why": "the Tree is waking up"}
+        save_state(state)
+        print("WAKING: the Tree's page does not answer yet. No turn played.")
+        return 0
+    state.pop("unanswered", None)
+
     # Add the decoration to the live page. Once it is on, the hit leaves its scraps in the attic (no words of
     # anyone's in them: only the round and hit numbers).
     payload = base64.b64encode(json.dumps(deco).encode()).decode()
+    stamp = "r%03d-h%03d" % (state["round"], state["hits"] + 1)
     scraps = " && mkdir -p %s && for i in $(seq 1 %d); do echo 'a scrap of wrapping paper' > %s/r%03d-h%03d-$i.txt; done" % (
         ATTIC, SCRAPS * (state["hits"] + 1), ATTIC, state["round"], state["hits"] + 1)
-    code, applied = tree_exec("echo %s | base64 -d > /tmp/deco.json && python3 /home/sprite/tree/tools/apply.py /tmp/deco.json" % payload + scraps)
+    state["pending"] = stamp          # if this turn is cut off before the hit is written down, the next one puts it back
+    save_state(state)
+    code, applied = tree_exec(("cp %s/index.html %s && " % (SITE, BEFORE % stamp)) +
+                              "echo %s | base64 -d > /tmp/deco.json && python3 /home/sprite/tree/tools/apply.py /tmp/deco.json" % payload + scraps)
     if code != 0:
         # The decoration may never have reached the page. If the page is proven unchanged, it is a miss, not a hit.
         again, after = tree_exec("cat " + SITE + "/index.html")
         if page_code == 0 and again == 0 and after == page_html:
             state["last_miss"] = {"t": now(), "why": "the decoration could not be added to the page"}
+            state.pop("pending", None)
             save_state(state)
             print("MISS: the decoration was not added (%s)" % applied[-200:].strip())
             return 0
 
-    stamp = "r%03d-h%03d" % (state["round"], state["hits"] + 1)
     result = run_check(stamp + ".jpg", state.get("sign"))
+    if undecided(result):
+        # Maybe the page was only slow to wake. Once the Tree answers, look once more: a page that still
+        # does not load or freezes was broken by the decoration, and that is a real burst.
+        print("the check could not decide (%s): looking again" % result.get("reason"))
+        answers = wake_tree()
+        if answers:
+            result = run_check(stamp + ".jpg", state.get("sign"))
+        m = result.get("metrics") or {}
+        status, err = m.get("status"), str(m.get("load_error") or "")
+        # A refused or reset connection is the Tree's own server: a decoration only writes the page. (A page
+        # that takes too long, or leaves by itself, is the decoration's doing: that still bursts.)
+        cut = status == 0 and "net::ERR_" in err and not any(x in err for x in ("ERR_ABORTED", "ERR_FAILED")) \
+            and not m.get("refused")
+        if not answers or result.get("reason") == "the check could not run" or (undecided(result) and (status in (502, 503, 504) or cut)):
+            # Still no real look at the page. Nobody wins or loses on that: the page goes back as it was.
+            if put_back(page_html if page_code == 0 else None, stamp):
+                state["last_miss"] = {"t": now(), "why": "the page could not be checked"}
+                state.pop("pending", None)
+                if not answers:
+                    still_asleep(state)          # counted: the next turn that finds it still asleep may rewind
+                save_state(state)
+                print("WAKING: the page could not be checked, so this hit does not count. The page is as it was.")
+                return 0
+            no_contest(state, page_html if page_code == 0 else None, stamp)
+            return 0
     event = {"t": now(), "round": state["round"], "hit": state["hits"] + 1, "name": deco["name"],
              "by": deco.get("by", ""), "ok": result["ok"], "reason": result.get("reason", ""),
-             "metrics": result.get("metrics", {}), "shot": stamp + ".jpg"}
+             "metrics": public_metrics(result.get("metrics")), "shot": stamp + ".jpg"}
 
     if deco.get("ai"):
         event["ai"] = deco["ai"]
@@ -502,11 +679,13 @@ def turn(wish=None, player=None, city=None, visitor=False):
     if seen:
         event["memory"] = seen
 
+    # The log (data/turn.log) never names a guest's wish: it is kept apart from the guest book.
+    said = "a guest's wish" if player and not visitor else deco["name"]
     if result["ok"]:
         state["hits"] += 1
         state["total_hits"] += 1
         state["record"] = max(state["record"], state["hits"])
-        print("HIT %d of round %d: %s (by %s)" % (state["hits"], state["round"], deco["name"], deco.get("by", "?")))
+        print("HIT %d of round %d: %s (by %s)" % (state["hits"], state["round"], said, deco.get("by", "?")))
     else:
         # The piñata bursts. The page as it was before this hit is the last one that survived: keep it.
         event["keep"] = keep_page(state, page_html if page_code == 0 else "")
@@ -515,6 +694,7 @@ def turn(wish=None, player=None, city=None, visitor=False):
         burst_round, survived = state["round"], state["hits"]
         event["survived"], event["restored"], event["rewinding"] = survived, False, True
         state["events"].append(event)
+        state.pop("pending", None)        # written down: the rewind below takes the hit away
         state["bursts"] += 1
         state["round"] += 1
         state["hits"] = 0
@@ -536,23 +716,79 @@ def turn(wish=None, player=None, city=None, visitor=False):
         event["restore_tries"] = tries
         if back:
             event["fingerprint"] = state["base_hash"]     # the Tree's files, proven equal to the clean copy's
+            state["last_restore_s"] = event["restore_s"]
         state["stuck"] = not back
-        state["last_restore_s"] = event["restore_s"]
         save_state(state)          # the screens wait for this to show the clean page: say it before the memory is asked
         print("BURST in round %d after %d hits: %s (%s). %s in %.1f s."
-              % (burst_round, survived, deco["name"], result.get("reason"),
+              % (burst_round, survived, said, result.get("reason"),
                  "Rewound and proven clean" if back else "REWIND FAILED", event["restore_s"]))
 
     if result["ok"]:
         state["events"].append(event)
+        state.pop("pending", None)
+        save_state(state)                 # the hit is written down before the memory is asked (it can be slow)
     if not visitor:
         state["remembered"] = state.get("remembered", 0) + memory.remember([event])
     save_state(state)
     return 0
 
 
+HELD = []          # the lock this process holds, while it runs its turn
+
+
+def take_lock():
+    """One turn at a time. True when this process now holds the lock, for its whole turn.
+
+    On the Keeper it is a real file lock: the system lets go of it when the turn ends, however it ends, so
+    a killed turn never leaves it behind, and two turns can never both get it. The file is never deleted.
+    Elsewhere (a test on another computer) a file with this process's number stands in for it."""
+    if fcntl is None:
+        if locked():
+            return False
+        with open(LOCK, "w") as f:
+            f.write(str(os.getpid()))
+        HELD.append(None)
+        return True
+    f = open(LOCK, "a+")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return False
+    f.seek(0)
+    f.truncate()
+    f.write(str(os.getpid()))
+    f.flush()
+    HELD.append(f)
+    return True
+
+
+def let_go():
+    while HELD:
+        f = HELD.pop()
+        if f is None:
+            try:
+                os.remove(LOCK)
+            except OSError:
+                pass
+        else:
+            f.close()                 # closing it lets the next turn in
+
+
 def locked():
     """True while another turn is running. A lock left behind by a turn that was killed does not count."""
+    if fcntl is not None:
+        if not os.path.exists(LOCK):
+            return False
+        try:
+            with open(LOCK, "a") as f:
+                try:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)      # free: let go at once
+                    return False
+                except OSError:
+                    return True
+        except OSError:
+            return True
     try:
         if time.time() - os.path.getmtime(LOCK) >= 600:
             return False
@@ -593,14 +829,19 @@ if __name__ == "__main__":
         print("that is not one of the house's ideas")
         sys.exit(2)
     lone = not (args.wish or args.visitor or args.reset or args.dress or args.undress or args.newbase or args.forget)
-    while locked() and not lone and waited < 240:
+    got = take_lock()
+    while not got and not lone and waited < 240:
         time.sleep(2)
         waited += 2
-    if locked():
+        got = take_lock()
+    if not got:
         print("another turn is running")
         sys.exit(0 if lone else 1)       # only the AI playing alone may skip its turn quietly
-    open(LOCK, "w").write(str(os.getpid()))
     try:
+        if not (args.wish or args.forget) and forget_owed() and not party_is_on():
+            # A wipe of the hit list that was cut off is finished first: by any turn while no party is on. The
+            # turns that open a room run before it opens, so a new party never starts with a wipe still owed.
+            forget_people()
         if args.reset:
             sys.exit(reset_round(args.reset))
         if args.dress:
@@ -615,7 +856,4 @@ if __name__ == "__main__":
             sys.exit(turn(args.visitor, "A visitor", visitor=True))
         sys.exit(turn(args.wish, args.player, args.city))
     finally:
-        try:
-            os.remove(LOCK)
-        except OSError:
-            pass
+        let_go()

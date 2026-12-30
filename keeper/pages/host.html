@@ -46,6 +46,7 @@
 #bookRow{display:flex;gap:8px;margin-bottom:4px}
 #bookBox h2{display:flex;align-items:center;gap:10px}
 #answers p{margin:10px 0 0;font-size:17px}
+#answers .label{margin-top:12px} #answers .also p{font-size:15px;opacity:.85}
 /* What the voice just said, written out: for anyone who cannot hear it. Big enough to read from a chair. */
 #said{margin:4px 0 0;font-size:clamp(24px,2.6vw,52px);font-weight:800;color:var(--sun);line-height:1.25}
 #recapBox p{font-size:clamp(18px,1.8vw,24px);line-height:1.45;margin:8px 0 0}
@@ -61,7 +62,7 @@
 <div class="left">
   <div class="stage"><span class="live"><i></i>LIVE PAGE</span><iframe id="tree" sandbox="allow-scripts" src="/tree/" title="the live page being decorated"></iframe><div class="hello" id="hello" hidden></div></div>
   <div class="under">
-    <section class="card" id="statusBox"><div class="big" id="status">...</div><div id="lastLine"></div><p id="said" aria-live="polite" hidden></p><small id="roomInfo"></small></section>
+    <section class="card" id="statusBox"><div class="big" id="status">...</div><p id="said" aria-live="polite" hidden></p><div id="lastLine"></div><small id="roomInfo"></small></section>
     <section class="card" id="mapBox" hidden>
       <div class="label">Where everyone is</div>
       <svg id="map" viewBox="0 0 720 290" role="img" aria-label="a map of the world with a light for each player"></svg>
@@ -172,8 +173,11 @@ $('open').onclick = async () => {
 const PICTURES = {tree: '🎄', cake: '🎂', party: '🎉', fireworks: '🎆', heart: '💖', baby: '🍼', house: '🏡', cap: '🎓', rings: '💍', trophy: '🏆'};
 let picture = 'tree';
 $('pictures').innerHTML = Object.keys(PICTURES).map(k => '<button type="button" data-k="' + k + '"' + (k === picture ? ' class="on"' : '') + '>' + PICTURES[k] + '</button>').join('');
-$('pictures').onclick = e => { const b = e.target.closest('button'); if (!b) return; picture = b.dataset.k;
-  $('pictures').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); };
+function pick(k) { picture = k; $('pictures').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.k === k)); }
+let picked = false;          // once the host picks a picture, the sign's words never change it
+$('pictures').onclick = e => { const b = e.target.closest('button'); if (!b) return; picked = true; pick(b.dataset.k); };
+// A birthday gets a cake, unless the host picked something else.
+$('sign').oninput = () => { if (!picked) pick(/birthday/i.test($('sign').value) ? 'cake' : 'tree'); };
 // The guest book: one sentence for each remembered moment.
 function moment(r) {
   return '<p><b>' + esc(r.who) + '</b>' + (r.relation ? ' (' + esc(r.relation) + ')' : '') + (r.city ? ' from ' + esc(r.city) : '') +
@@ -185,13 +189,23 @@ async function askBook() {
   $('answers').innerHTML = '<p><small>Looking...</small></p>';
   const r = await call('/api/host/ask', {q: q});
   const a = (r.data && r.data.answers) || [];
-  $('answers').innerHTML = a.length ? a.map(moment).join('') + '<p><small>Found by ' + (r.data.by === 'meaning' ? 'meaning (Pinecone)' : 'matching words') + '.</small></p>'
-                                    : '<p><small>The guest book has nothing like that yet.</small></p>';
+  // The closest answer first, then the others smaller. When Pinecone did not answer in time, the screen says so.
+  const how = r.data.by === 'meaning' ? 'Found by meaning (Pinecone).'
+    : r.data.memory_down ? 'The memory did not answer in time, so this was found by matching words.' : 'Found by matching words.';
+  $('answers').innerHTML = a.length ? '<div class="label">Closest</div>' + moment(a[0]) +
+      (a.length > 1 ? '<div class="label">Also close</div><div class="also">' + a.slice(1).map(moment).join('') + '</div>' : '') +
+      '<p><small>' + how + '</small></p>'
+    : '<p><small>' + (r.data.memory_down ? 'The memory did not answer in time, and no words matched. Try again in a moment.' : 'The guest book has nothing like that yet.') + '</small></p>';
 }
 $('askBook').onclick = askBook;
 $('q').onkeydown = e => { if (e.key === 'Enter') askBook(); };
 $('signout').onclick = async () => {
-  try { const r = await call('/auth/logout', true); location.href = (r.data && r.data.next) || '/host'; }
+  // Signing out also forgets a secret host link this tab kept, so the screen is really locked after.
+  const was = key;
+  try { sessionStorage.removeItem('burst_host'); } catch (e) {}
+  key = '';
+  try { const r = await fetch('/auth/logout', {method: 'POST', headers: {'X-Burst-Host': was, 'Content-Type': 'application/json'}, body: '{}'});
+        const d = await r.json().catch(() => ({})); location.href = d.next || '/host'; }
   catch (e) { location.href = '/host'; }
 };
 $('forget').onclick = async () => {
@@ -200,7 +214,7 @@ $('forget').onclick = async () => {
   // The copy in Pinecone goes too. When Pinecone cannot do it right now, it is never read again until it is done.
   const later = r.data.memory && r.data.memory !== 'wiped'
     ? ' The copy in the memory could not be reached. It is not used, and it is wiped as soon as it answers.' : '';
-  $('answers').innerHTML = r.ok ? '<p><small>The guest book is empty.' + later + '</small></p>'
+  $('answers').innerHTML = r.ok ? '<p><small>The guest book is empty.' + later + ' The public hit list is taking the names off now.</small></p>'
                                 : '<p><small>' + esc((r.data && r.data.error) || 'That did not work. Try again.') + '</small></p>';
 };
 // A guest walked in: greet them on the big screen, and say what the book remembers.
@@ -353,7 +367,9 @@ async function tick() {
     const offer = !!r.data.signin;
     $('signin').hidden = !offer; $('denied').hidden = offer && !key; $('closed').hidden = true; $('opened').hidden = true;
     $('bookBox').hidden = true; $('playersBox').hidden = true; $('roomButtons').hidden = true; $('mapBox').hidden = true; drawHello(null); drawRewind(document.querySelector('.stage'), null);
-    voiceStops();
+    // Nothing of the party stays on a screen that lost the host: its last result, its sign, its room line.
+    drawLast(null); $('sub').innerHTML = '<h1>The party screen</h1>'; $('roomInfo').textContent = ''; $('answers').innerHTML = '';
+    voiceStops(); letSleep();
     $('status').textContent = offer ? 'Sign in to host' : 'Host link needed'; return;
   }
   if (!r.ok) return;                  // one bad answer from the network changes nothing on the screen

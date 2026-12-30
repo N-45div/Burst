@@ -1,7 +1,8 @@
 """Where the next decoration comes from.
 
 A decoration is a dict:
-  {"name": "...", "by": "...", "html": "...", "files": [...], "shell": "..."}
+  {"name": "...", "by": "...", "html": "...", "files": [...], "shell": ""}
+(The AI's decorations never carry a shell command. Only the self-test uses one, to prove the rewind.)
 
 The real game asks an AI model, through the Sprite's Ollama connector.
 When the AI cannot be reached (no connector, no allowance left, no answer), the house
@@ -63,9 +64,7 @@ Rules for the code:
 - Self-contained. No external files, images, fonts or network requests. Use emoji, CSS, canvas or SVG.
   Anything asked from another address is refused, and the page bursts for it.
 - Do not edit or delete anything that is already on the page.
-- At most 60 lines.
-You may also add one optional ```bash block after the html block if the decoration needs something done
-on the web server's own machine (it is a throwaway Linux machine that serves /home/sprite/tree/site)."""
+- At most 60 lines."""
 
 
 def ollama_base():
@@ -95,16 +94,53 @@ def resting():
 
 
 def rest(why, minutes):
-    """The AI service said no. Do not ask it again for some minutes: a party should not wait on it."""
+    """The AI service said no. Do not ask it again for some minutes: a party should not wait on it.
+    "since" is when it first said so: the same answer again keeps the first time. "out_since" is the day its
+    allowance first ran out: it stays through every other short rest, until the AI answers again."""
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    since, out_since = now, ""
+    try:
+        old = json.load(open(REST, encoding="utf-8"))
+        if old.get("why") == why and old.get("since"):
+            since = old["since"]
+        out_since = old.get("out_since") or (old.get("since") if old.get("why") == ALLOWANCE else "") or ""
+    except Exception:
+        pass
+    if why == ALLOWANCE and not out_since:
+        out_since = since
+    note = {"why": why, "until": time.time() + minutes * 60, "since": since}
+    if out_since:
+        note["out_since"] = out_since
     try:
         os.makedirs(os.path.dirname(REST), exist_ok=True)
         with open(REST + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"why": why, "until": time.time() + minutes * 60,
-                       "since": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, f)
+            json.dump(note, f)
         os.replace(REST + ".tmp", REST)
     except OSError:
         pass
     return why
+
+
+ALLOWANCE = "the AI service says its allowance is used up"
+
+
+def allowance_out():
+    """The day ("2026-12-28") the AI service first said its allowance was used up, while it has not answered
+    since. Between the hourly tries it is not "resting", but it is still out: the screens say so all the time,
+    whatever other short rest comes in between."""
+    try:
+        note = json.load(open(REST, encoding="utf-8"))
+        out = note.get("out_since") or (note.get("since") if note.get("why") == ALLOWANCE else "")
+        return str(out or "")[:10]
+    except Exception:
+        return ""
+
+
+def may_ask(wish=None):
+    """True when this turn's decoration may come from the AI. Asks nothing and spends nothing."""
+    if os.environ.get("BURST_DECORATOR") == "house" or resting():
+        return False
+    return bool(wish) or os.environ.get("BURST_LONE") == "always" or lone_due()
 
 
 def today():
@@ -199,14 +235,18 @@ def chat(base, request, timeout):
                                  headers={"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.load(r)
+            reply = json.load(r)
+        if allowance_out():                      # it answers again: the allowance was topped up
+            with contextlib.suppress(OSError):
+                os.remove(REST)
+        return reply
     except urllib.error.HTTPError as e:
         try:
             said = e.read(400).decode("utf-8", "replace").lower()
         except Exception:
             said = ""
         if e.code in (401, 402, 403) or (e.code == 429 and "limit" in said):
-            raise Unreachable(rest("the AI service says its allowance is used up", 30))
+            raise Unreachable(rest(ALLOWANCE, 30))
         if e.code == 429:
             raise Unreachable(rest("the AI service is too busy", 2))
         raise Unreachable(rest("the AI service answered with an error (%d)" % e.code, 2))
@@ -216,7 +256,6 @@ def chat(base, request, timeout):
 
 def parse_reply(text):
     html = re.search(r"```html\s*\n(.*?)```", text, re.S)
-    shell = re.search(r"```(?:bash|sh)\s*\n(.*?)```", text, re.S)
     if not html or not html.group(1).strip():
         return None
     # The name is the line before the code. Models often leave out the "NAME:" label.
@@ -224,7 +263,7 @@ def parse_reply(text):
     name = re.sub(r"^NAME\s*:\s*", "", before[-1], flags=re.I).strip(" *#\"'`") if before else ""
     return {"name": (name or "a mystery decoration")[:80],
             "html": html.group(1).strip()[:20000],
-            "shell": (shell.group(1).strip() if shell else "")[:2000], "files": []}
+            "shell": "", "files": []}      # only the page: the AI is never given a shell on the Tree
 
 
 def model_decoration(state, page_html, base, wish=None, past=None):

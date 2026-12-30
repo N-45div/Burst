@@ -179,4 +179,11 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # The self-test rewinds the Tree many times. It holds the same lock as a turn, so no turn runs meanwhile.
+    if not turn.take_lock():
+        print("a turn is running right now: try the self-test again in a minute")
+        sys.exit(1)
+    try:
+        sys.exit(main())
+    finally:
+        turn.let_go()

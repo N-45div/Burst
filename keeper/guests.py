@@ -250,7 +250,8 @@ def ask(question):
     # Pinecone finishes a wipe in the background, so for a little while it can still find wiped guests.
     # Only a moment that is still in the guest book is an answer, and the answer is the book's own row:
     # the book is the truth. It is read after Pinecone answers, so a wipe during the search counts too.
-    found = memory.moments(question, space=shelf())
+    status = {}
+    found = memory.moments(question, space=shelf(), status=status)
     here = {}
     for r in rows():                       # newest first
         here.setdefault(moment_key(r), []).append(r)
@@ -261,7 +262,8 @@ def ask(question):
             answers.append(left.pop(0))
     if answers:
         return {"by": "meaning", "answers": answers}
-    return {"by": "words", "answers": by_words(question)}
+    # memory_down: Pinecone was asked and did not answer in time, so the screen can say why this is by words.
+    return {"by": "words", "answers": by_words(question), "memory_down": bool(status.get("down"))}
 
 
 def moment_key(m):

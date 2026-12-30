@@ -63,10 +63,10 @@ button.quiet.wide{font-family:inherit;font-size:17px;min-height:52px}
   <div id="wishBox" hidden>
     <label for="wish">Your wish</label>
     <textarea id="wish" maxlength="200" placeholder="A disco ball, a marching band, falling snow..."></textarea>
+    <button id="hit" class="go wide">Send my wish</button>
     <button class="quiet wide" id="talk" type="button" hidden>🎤 Say it instead of typing</button>
     <small id="talkNote" hidden>Tap, say your wish, tap again. Your voice goes to Deepgram to become words, and you check them before sending. Burst keeps no recording.</small>
     <div class="ideas" id="ideas"></div>
-    <button id="hit" class="go wide">Send my wish</button>
     <button class="quiet wide" id="ask">Ask the memory first</button>
     <p id="hintOut"><small></small></p>
     <p class="err" id="wishErr" role="alert"></p>
@@ -209,7 +209,7 @@ $('talk').onclick = async () => {
         const r = await call('/api/listen', {audio: await asBase64(new Blob(parts, {type: type})), type: type});
         if (mine !== turnNo) {}                          // the turn passed while it was heard: nothing to show
         else if (!r.ok) $('wishErr').textContent = r.data.error || 'That did not work. You can type your wish instead.';
-        else { $('wish').value = r.data.text; $('wish').focus(); $('hintOut').firstChild.textContent = 'Is that right? Change it if you like, then press Send my wish.'; }
+        else { $('wish').value = r.data.text; $('hintOut').firstChild.textContent = 'Is that right? Change it if you like, then press Send my wish.'; }
       } catch (e) { if (mine === turnNo) $('wishErr').textContent = 'No connection. Try again.'; }
       hearing = false; talkLabel();
     };
@@ -233,7 +233,7 @@ function deal() {
   $('ideas').innerHTML = hand.map(i => '<button class="quiet" type="button">' + esc(i) + '</button>').join('');
 }
 deal();
-$('ideas').onclick = e => { const b = e.target.closest('button'); if (b) { $('wish').value = b.textContent; $('wish').focus(); } };
+$('ideas').onclick = e => { const b = e.target.closest('button'); if (b) $('wish').value = b.textContent; };     // no focus: a phone keyboard would cover the Send button
 // One row in the list of players: a coloured dot with their first letter, who they are, and a short note.
 const DOTS = ['#FFD23F', '#6FE3BC', '#FF7A6B', '#9CC3FF'];
 const first = name => (Array.from(String(name || '?'))[0] || '?').toUpperCase();
