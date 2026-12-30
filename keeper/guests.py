@@ -97,6 +97,7 @@ def came(name, who, city, party, day=None):
     with LOCK:
         book = load()
         g = book.get(key(name)) or {"name": name, "who": "", "city": "", "visits": [], "brought": []}
+        g.pop("rest", None)                                   # somebody who comes to a party was never a memory
         earlier = [v for v in g["visits"] if (v["day"], v["party"]) != (today, party)]
         gifts = [b for b in g["brought"] if (b["day"], b["party"]) != (today, party)]
         if who:

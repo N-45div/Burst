@@ -58,7 +58,8 @@ function choreInto(box, c, mine) {
 function giftsHtml(c, mine) {
   const g = (c.gifts || []).filter(g => /^\/gift\/[\w-]{16,26}$/.test(g.url));
   return !g.length ? '' : '<ul class="gifts">' + g.map(g => '<li><span><b>🎁 For ' + chEsc(g.name) + '</b><small>' + (mine ? chEsc(g.what.charAt(0).toUpperCase() + g.what.slice(1)) + (g.opened ? ' · <em>opened</em>' : ' · not opened yet') : 'Tap to see what is inside') + '</small></span>' +
-    (mine ? '<button class="quiet" type="button" data-gift="' + g.url + '" data-name="' + chEsc(g.name) + '">Copy link</button>' : '<a class="btn" href="' + g.url + '" target="_blank" rel="noopener">Open it</a>') + '</li>').join('') + '</ul>';
+    (mine ? '<button class="quiet" type="button" data-gift="' + g.url + '" data-name="' + chEsc(g.name) + '">Copy link</button>' : '<a class="btn" href="' + g.url + '" target="_blank" rel="noopener">Open it</a>') +
+    '<button class="quiet" type="button" data-real="' + g.url.slice(6) + '" aria-label="Make the gift for ' + chEsc(g.name) + ' real">Make it real</button></li>').join('') + '</ul>';
 }
 // Something on the Tree changed since the last look: a step was ticked, or the Tree is back. While it is on its way back there is nothing to look at.
 function choreBack(c) { return !!(c && c.rewind && c.rewind.rewinding); }

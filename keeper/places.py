@@ -26,6 +26,12 @@ CITIES = {
     "Mumbai": (19.1, 72.9, "Asia/Kolkata"), "Delhi": (28.6, 77.2, "Asia/Kolkata"), "Bengaluru": (13.0, 77.6, "Asia/Kolkata"),
     "Hyderabad": (17.4, 78.5, "Asia/Kolkata"), "Chennai": (13.1, 80.3, "Asia/Kolkata"), "Kolkata": (22.6, 88.4, "Asia/Kolkata"),
     "Pune": (18.5, 73.9, "Asia/Kolkata"), "Ahmedabad": (23.0, 72.6, "Asia/Kolkata"), "Jaipur": (26.9, 75.8, "Asia/Kolkata"),
+    "Surat": (21.2, 72.8, "Asia/Kolkata"), "Nagpur": (21.1, 79.1, "Asia/Kolkata"), "Indore": (22.7, 75.9, "Asia/Kolkata"),
+    "Bhopal": (23.3, 77.4, "Asia/Kolkata"), "Coimbatore": (11.0, 77.0, "Asia/Kolkata"), "Madurai": (9.9, 78.1, "Asia/Kolkata"),
+    "Thiruvananthapuram": (8.5, 76.9, "Asia/Kolkata"), "Kozhikode": (11.3, 75.8, "Asia/Kolkata"), "Mysuru": (12.3, 76.6, "Asia/Kolkata"),
+    "Visakhapatnam": (17.7, 83.2, "Asia/Kolkata"), "Vijayawada": (16.5, 80.6, "Asia/Kolkata"), "Chandigarh": (30.7, 76.8, "Asia/Kolkata"),
+    "Patna": (25.6, 85.1, "Asia/Kolkata"), "Varanasi": (25.3, 83.0, "Asia/Kolkata"), "Guwahati": (26.1, 91.7, "Asia/Kolkata"),
+    "Bhubaneswar": (20.3, 85.8, "Asia/Kolkata"), "Nashik": (20.0, 73.8, "Asia/Kolkata"), "Vadodara": (22.3, 73.2, "Asia/Kolkata"),
     "Kochi": (10.0, 76.3, "Asia/Kolkata"), "Lucknow": (26.8, 80.9, "Asia/Kolkata"), "Goa": (15.5, 73.8, "Asia/Kolkata"),
     "Karachi": (24.9, 67.0, "Asia/Karachi"), "Lahore": (31.5, 74.3, "Asia/Karachi"), "Dhaka": (23.8, 90.4, "Asia/Dhaka"),
     "Colombo": (6.9, 79.9, "Asia/Colombo"), "Kathmandu": (27.7, 85.3, "Asia/Kathmandu"),
@@ -40,7 +46,8 @@ CITIES = {
     "Sydney": (-33.9, 151.2, "Australia/Sydney"), "Melbourne": (-37.8, 145.0, "Australia/Melbourne"),
     "Brisbane": (-27.5, 153.0, "Australia/Brisbane"), "Perth": (-31.9, 115.9, "Australia/Perth"),
     "Auckland": (-36.8, 174.8, "Pacific/Auckland"), "Wellington": (-41.3, 174.8, "Pacific/Auckland"),
-    "London": (51.5, -0.1, "Europe/London"), "Manchester": (53.5, -2.2, "Europe/London"), "Edinburgh": (55.9, -3.2, "Europe/London"),
+    "London": (51.5, -0.1, "Europe/London"), "Manchester": (53.5, -2.2, "Europe/London"), "Leeds": (53.8, -1.5, "Europe/London"), "Birmingham": (52.5, -1.9, "Europe/London"),
+    "Edinburgh": (55.9, -3.2, "Europe/London"),
     "Dublin": (53.3, -6.3, "Europe/Dublin"), "Paris": (48.9, 2.4, "Europe/Paris"), "Amsterdam": (52.4, 4.9, "Europe/Amsterdam"),
     "Brussels": (50.8, 4.4, "Europe/Brussels"), "Berlin": (52.5, 13.4, "Europe/Berlin"), "Munich": (48.1, 11.6, "Europe/Berlin"),
     "Hamburg": (53.6, 10.0, "Europe/Berlin"), "Frankfurt": (50.1, 8.7, "Europe/Berlin"), "Zurich": (47.4, 8.5, "Europe/Zurich"),
@@ -68,7 +75,8 @@ CITIES = {
     "Sao Paulo": (-23.6, -46.6, "America/Sao_Paulo"), "Rio de Janeiro": (-22.9, -43.2, "America/Sao_Paulo"),
 }
 OTHER_NAMES = {"bombay": "Mumbai", "new delhi": "Delhi", "bangalore": "Bengaluru", "calcutta": "Kolkata", "madras": "Chennai",
-               "cochin": "Kochi", "nyc": "New York", "new york city": "New York", "la": "Los Angeles", "sf": "San Francisco",
+               "cochin": "Kochi", "trivandrum": "Thiruvananthapuram", "calicut": "Kozhikode", "mysore": "Mysuru", "vizag": "Visakhapatnam",
+               "baroda": "Vadodara", "nyc": "New York", "new york city": "New York", "la": "Los Angeles", "sf": "San Francisco",
                "washington dc": "Washington", "saigon": "Ho Chi Minh City", "kiev": "Kyiv", "peking": "Beijing"}
 
 ASK = ("You turn a place name into rough coordinates. Reply with one line of JSON and nothing else: "

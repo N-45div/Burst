@@ -22,7 +22,10 @@ import chore
 import decorators
 import gifts
 import guests
+import housekit
 import memory
+import places
+import real
 import room
 import taste
 import turn
@@ -107,7 +110,7 @@ def refused(f, *a):
     try:
         f(*a)
         return ""
-    except chore.Refused as no:
+    except (chore.Refused, real.Refused) as no:
         return str(no)
 
 
@@ -117,6 +120,7 @@ def rules():
     guests.brought("Ben", "neighbour", "", "Happy New Year", "a snowman wearing sunglasses", "x", False, "2026-12-28")
     guests.brought("Ben", "neighbour", "", "Happy New Year", "a giant disco ball", "x", False, "2026-12-28")
     cards_and_gifts()
+    make_real()
 
     # ---- it finishes a chore, and says what it did
     c = give("Get the page ready for Maya's birthday. She loves tigers and jasmine. Ben is coming too.")
@@ -273,7 +277,26 @@ def rules():
     chore.work("host")
     check("a chore that is between two runs can be stopped too", begun == ["host"] and chore.load("host")["status"] == "stopped" and not chore.busy())
     c = give("Get a page ready for Grandpa, who passed away last year. He loved roses.")
-    check("a page to remember somebody is quiet: no confetti, no gifts", c["sign"] == "In Memory of Grandpa" and not c["gifts"] and [d["idea"] for d in c["decos"]] == ["roses", "flowers falling", "candles"], c["report"])
+    check("a page to remember somebody is quiet: no confetti, no gifts", c["sign"] == "In Memory of Grandpa" and not c["gifts"] and [d["idea"] for d in c["decos"]] == ["roses", "flowers falling", "glowing candles"], c["report"])
+    check("its candles glow and never burst, and its message has no party in it", housekit.read("glowing candles")[1] == "twinkle" and chore.view("host")["words"] == "In Memory of Grandpa. A quiet page, made with love.", chore.view("host")["words"])
+    c = give("New Year's Eve for everyone. Maya loves tigers.")
+    check("and the next party for everyone does not count them in", "Grandpa" not in json.dumps(c["steps"]) and "Maya" in [g["name"] for g in c["gifts"]] and not taste.find("Grandpa", guests.load()), [g["name"] for g in c["gifts"]])
+    book = guests.load()
+    book["grandpa"] = {"name": "Grandpa", "who": "", "city": "", "visits": [], "brought": [], "told": [{"what": "roses", "day": "2026-12-20"}]}
+    guests.save(book)
+    taste.at_rest(["Grandpa"])
+    names = lambda text: [x["name"] for x in taste.people(text)]
+    quiet_book = "Grandpa" not in names("A party for everyone") and "Grandpa" in names("A page for Grandpa")
+    guests.came("Grandpa", "", "", "Test party", "2026-12-28")
+    check("a card at rest counts only by name, until that person comes to a party", quiet_book and "Grandpa" in names("A party for everyone"))
+    c = give("Om's birthday. Om is diabetic, so no cakes please.")
+    check("no cakes please is true for the gift too", [(g["name"], g["kind"]) for g in c["gifts"]] == [("Om", "cookie")], c["report"])
+    c = give("Om's birthday. No gifts please.")
+    check("no gifts please means no gifts", c["status"] == "done" and not c["gifts"] and not any(s["k"] == "gifts" for s in c["steps"]))
+    c = give("Maya's birthday. She loves tigers. Zed hates cakes and cookies. Zed hates tigers. Zed is coming.")
+    check("who got nothing is said, and Maya keeps her tiger cake", [g["what"] for g in c["gifts"]] == ["a tiger cake"] and "nothing for Zed" in c["report"], c["report"])
+    c = give("Pia's birthday. Rohan is coming too. She loves kites.")
+    check("when it is not clear who she is, no card is written, and it is said", not any(taste.find(n, guests.load()) for n in ("Pia", "Rohan")) and "not sure whose taste" in c["steps"][0]["note"], c["steps"][0]["note"])
     c = give("Ben's birthday. Ben hates cakes.")
     check("nobody gets a cake who does not like cake", c["gifts"][0]["kind"] == "cookie", c["gifts"][0]["what"])
     taste.unlearn("Ben", "cakes")
@@ -377,7 +400,42 @@ def cards_and_gifts():
             ("Maya loves dancing, hates clowns", "Maya dancing, Maya -clowns", "", None),
             ("Maya's birthday, she loves tigers, make it big", "Maya tigers", "Maya", "Happy Birthday Maya"),
             ("She loves tigers and jasmine and Ben hates clowns", " tigers,  jasmine, Ben -clowns", "", ""),
-            ("Maya's birthday. Ben is coming too. He hates cats.", "Ben -cats", "Maya", "Happy Birthday Maya"),
+            ("Maya's birthday. Ben is coming too. He hates cats.", " -cats", "Maya", "Happy Birthday Maya"),        # Maya may be a he: not on a guess
+            ("Maya's birthday. Her brother Rohan loves cars. She loves tigers.", "Rohan cars, Maya tigers", "Maya", "Happy Birthday Maya"),
+            ("Maya's birthday. Rohan is coming too. She loves tigers.", " tigers", "Maya", "Happy Birthday Maya"),
+            ("Maya's birthday. My mum, who loves roses, is coming.", "Mum roses", "Maya", "Happy Birthday Maya"),
+            ("Maya's mum hates tea and loves snakes", " -tea,  snakes", "", ""),
+            ("Can you make a page for Maya, who loves tigers?", "Maya tigers", "Maya", ""),
+            ("Ben hates balloons, they scare him. Ben's birthday.", "Ben -balloons", "Ben", "Happy Birthday Ben"),
+            ("Maya loves clowns but Ben hates them.", "Maya clowns, Ben -clowns", "", ""),
+            ("Welcome Grandma Home", "", "Grandma", "Welcome Home Grandma"),
+            ("Plan Maya's birthday", "", "Maya", "Happy Birthday Maya"),
+            ("Does Ben like clowns?", "", "", None),
+            ("Isha, Tara and Om hate clowns", "Isha -clowns, Tara -clowns, Om -clowns", "", None),
+            ("Birthday party for my son Vivaan. He loves dinosaurs.", "Vivaan dinosaurs", "Vivaan", "Happy Birthday Vivaan"),
+            ("Sai Kiran's birthday. He loves dinosaurs.", "Sai dinosaurs", "Sai", "Happy Birthday Sai Kiran"),
+            ("Happy birthday Maya! She loves tigers.", "Maya tigers", "Maya", "Happy Birthday Maya"),
+            ("Welcome home, Maya!", "", "Maya", "Welcome Home Maya"),
+            ("Our son Kabir turns 5. He loves dinosaurs", "Kabir dinosaurs", "Kabir", "Happy Birthday Kabir"),
+            ("Thank you page for Dr Rao", "", "Rao", "Thank You Dr Rao"),
+            ("Welcome baby Kabir home", "", "Kabir", "Welcome Baby Kabir"),
+            ("Priya's baby shower. She loves roses", "Priya roses", "Priya", "Welcome Baby"),
+            ("Tina loves dogs but not balloons. Tina's birthday.", "Tina dogs, Tina -balloons", "Tina", "Happy Birthday Tina"),
+            ("Nina used to love clowns but now hates them. Nina's birthday.", "Nina -clowns", "Nina", "Happy Birthday Nina"),
+            ("Om has a nut allergy. Om's birthday.", "Om -nut", "Om", "Happy Birthday Om"),
+            ("Maya's birthday. She loves chocolate but is allergic to it", "Maya -chocolate", "Maya", "Happy Birthday Maya"),
+            ("Maya's birthday. She's got a nut allergy", "Maya -nut", "Maya", "Happy Birthday Maya"),
+            ("Maya's birthday. She can't eat chocolate", "Maya -chocolate", "Maya", "Happy Birthday Maya"),
+            ("Neha's birthday. She doesnt like balloons", "Neha -balloons", "Neha", "Happy Birthday Neha"),
+            ("Maya's birthday. Neither Maya nor Ben likes clowns", "Maya -clowns, Ben -clowns", "Maya", "Happy Birthday Maya"),
+            ("Neha got engaged to Karan! She loves butterflies", " butterflies", "", "Congratulations"),
+            ("Ben's birthday. His mum Rose died last year. She loved roses", " roses", "Ben", "Happy Birthday Ben"),
+            ("Thank You Mrs D'Souza", "", "D'Souza", "Thank You Mrs D'Souza"),
+            ("Conor O'Brien's birthday", "", "Conor", "Happy Birthday Conor O'Brien"),
+            ("Anne-Marie's birthday", "", "Anne-Marie", "Happy Birthday Anne-Marie"),
+            ("Birthday party for my son, Aarav", "", "Aarav", "Happy Birthday Aarav"),
+            ("Good luck Arjun for your board exams", "", "Arjun", "Good Luck Arjun"),
+            ("Congratulations on your promotion, Sam!", "", "", "Congratulations"),
             ("Maya loves cats. Ben hates cats.", "Maya cats, Ben -cats", "", ""),
             ("Ben and Rose love tea.", "Ben tea, Rose tea", "", ""),
             ("Nobody likes clowns. Ben's birthday.", " -clowns", "Ben", "Happy Birthday Ben"),
@@ -386,7 +444,7 @@ def cards_and_gifts():
             ("My mother in law's birthday. She loves roses.", " roses", "", "Happy Birthday"),
             ("Ben's mum is turning 60. She loves roses.", " roses", "", "Happy Birthday"),
             ("My cousin Arjun passed his exam! He likes cricket", "Arjun cricket", "Arjun", "Congratulations Arjun"),
-            ("Goodbye page for Ben. He won't be back", "", "Ben", ""),
+            ("Goodbye page for Ben. He won't be back", "", "Ben", "Farewell Ben"),
             ("Put up something nice for Ben, for example balloons", "", "Ben", ""),
             ("Get the page ready for Raksha Bandhan", "", "", "Happy Raksha Bandhan"),
             ("Get the page ready for Mother's Day", "", "", "Happy Mother's Day"),
@@ -399,9 +457,57 @@ def cards_and_gifts():
             up = None
         check("read right: " + text[:52], (got, taste.name_in(text)) == (tastes, hero) and (up == sign or sign == "" and up == "Let’s Celebrate"), (got, taste.name_in(text), up))
     for text, never in [("Maya's birthday. No balloons please.", "balloon"), ("New Year's Eve. No fireworks please, the dog is scared.", "firework"), ("Maya's birthday. Avoid balloons.", "balloon"),
+                        ("Sunita can't stand balloons, they scare her. Sunita's birthday.", "balloon"), ("Om is terrified of balloons. Om's birthday.", "balloon"), ("Raj detests balloons. Raj's birthday.", "balloon"),
+                        ("Sunita isn't a fan of balloons. Sunita's birthday.", "balloon"), ("Maya's birthday. Everything except balloons.", "balloon"), ("Maya's birthday. Keep balloons away from her.", "balloon"),
+                        ("Maya's birthday. Balloons are not welcome.", "balloon"),
+                        ("Diwali party at home, no crackers please, our dog is scared", "firework"), ("Neha's birthday. Balloons make her cry", "balloon"), ("Maya's birthday. She is not fond of balloons", "balloon"), ("Neha's birthday. She has a fear of balloons", "balloon"),
                         ("Maya's birthday. Nothing with clowns or snakes.", "clown"), ("Do not add clowns. Maya's birthday.", "clown"), ("Christmas party. No snow please", "falling snow")]:
         ideas = [i["idea"] for i in chore.house_plan(text)["ideas"]]
         check("kept away: " + text[:52], ideas and not any(never in i for i in ideas), ideas)
+    # Whose page it is: only a page for the one who died is quiet.
+    for text, sign in [("Maya's birthday. Her hamster died last week, so please cheer her up. She loves tigers.", "Happy Birthday Maya"), ("Maya's birthday. Her grandpa passed away in June, so make it extra cheerful", "Happy Birthday Maya"),
+                       ("Ben's birthday. It is his first one since Grandpa passed away.", "Happy Birthday Ben"), ("Maya's birthday party at the Memorial Hall", "Happy Birthday Maya"), ("Maya's birthday. She loves Death Note", "Happy Birthday Maya"),
+                       ("Arjun passed his driving test. A page for Arjun", "Congratulations Arjun"), ("New Year party. We lost the match, cheer us up", "Happy New Year"),
+                       ("Nana passed on Monday. Make a page for Nana. He loved mangoes.", "In Memory of Nana"), ("My grandfather is no more. A page for Grandpa, he loved roses.", "In Memory of Grandfather"), ("We lost Dadi last week", "In Memory of Dadi"),
+                       ("My uncle Suresh expired last week. A page for him", "In Memory of Suresh"), ("A tribute to my late father", "In Memory of Father"), ("Condolence page for Meera", "Thinking of Meera"), ("Meera's cat died. Make a page for Meera", "Thinking of Meera"),
+                       ("A page for Maya in memory of her grandma", "Thinking of Maya"), ("A page for Grandpa's birthday. He died last year.", "In Memory of Grandpa"), ("A page in memory of Mr Rao", "In Memory of Mr Rao"),
+                       ("Maya's birthday, a party to remember!", "Happy Birthday Maya"),
+                       ("Remember Grandpa on his birthday. He died in 2019", "In Memory of Grandpa"), ("We miss you Dad. A page for him", "Thinking of Dad"), ("Farewell Ben, we will miss you", "Farewell Ben"), ("Get well soon Ben", "Get Well Soon Ben"),
+                       ("Maya's birthday. Don't miss her party", "Happy Birthday Maya"), ("Birthday of Maya tomorrow. She turns 6", "Happy Birthday Maya"), ("Maya lost her baby tooth! A page for Maya", None), ("Going away party for Ben. We'll miss you", None),
+                       ("We lost Grandpa to Covid. A page for Grandpa", "In Memory of Grandpa"), ("Mum's birthday. We lost her to Covid", "In Memory of Mum"), ("Remembering Grandpa's life. He loved roses", "In Memory of Grandpa"),
+                       ("Ben passed on Monday. He was a proud father. A page for Ben", "In Memory of Ben"), ("My friend Ben passed last year, a page for him please!", "In Memory of Ben"), ("Ben passed on last Sunday. Farewell page for Ben", "In Memory of Ben"),
+                       ("Ben is no longer with us. He loved every party. A page for Ben", "In Memory of Ben"), ("In memory of Grandpa. He loved Christmas and roses", "In Memory of Grandpa"), ("We lost our teacher Meera last week. A page for her", "In Memory of Meera"),
+                       ("Mum and Dad died in 2020. A page for Mum and Dad", "In Memory of Mum and Dad"), ("Mum and Dad's anniversary. They both died in 2020", "In Memory of Mum and Dad"), ("A page for Maya and Grandpa, who died last year", "In Memory of Grandpa"),
+                       ("Dad died last year. Our wedding is on Sunday, make a page", "Congratulations"), ("Mum died in May. A page for our new house please", "Happy New Home"), ("Our guests left us on Sunday. Thank you page for them", "Thank You"),
+                       ("It's Asha's birthday. She would have been 10 minutes late", "Happy Birthday Asha"), ("A page to remember Maya's first birthday", "Happy Birthday Maya"), ("Priya is no longer with us, she joined Google. Farewell page for Priya", "Farewell Priya"),
+                       ("Diwali page with best wishes for everyone", "Happy Diwali"), ("Merry Christmas and all the best to everyone", "Merry Christmas"), ("Thank you Mrs Rao for everything, all the best", "Thank You Mrs Rao"),
+                       ("Thank you Sunita Ma'am for everything", "Thank You Sunita Ma'am"), ("Planning Maya's birthday. She loves tigers", "Happy Birthday Maya"),
+                       ("Mum and Dad's anniversary. Dad died in 2020", "In Memory of Dad"), ("Ben and Rose's anniversary. Rose died last year", "In Memory of Rose"), ("In loving memory of Ben and Rose", "In Memory of Ben and Rose"),
+                       ("Nani's birthday. Nana died last year", "Happy Birthday Nani"), ("Dada's birthday. Nana expired last month", "Happy Birthday Dada"), ("Suresh uncle's birthday. Rajesh uncle died last month", "Happy Birthday Suresh Uncle"),
+                       ("Riya passed last week! She loves pandas. A page for Riya", None), ("Arjun passed this year with 90%. A page for him, he loves cricket", None), ("Maya's birthday. We lost Maya's favourite toy tiger, so cheer her up", "Happy Birthday Maya"),
+                       ("Farewell for Priya. We lost Priya to Google!", None), ("A page remembering our Goa trip", None), ("We lost Grandpa to cancer. A page for him", "In Memory of Grandpa"),
+                       ("In memory of our baby girl Isla", "In Memory of Isla"), ("Our baby Noah died last month. A page for him", "In Memory of Noah"), ("In memory of my father, a champion swimmer", "In Memory of Father"),
+                       ("In memory of Grandma, who passed away on New Year's Eve", "In Memory of Grandma"), ("Grandpa passed away on Diwali. A page to remember him. He loved lanterns", "In Memory of Grandpa"),
+                       ("A page for Meera. Her father died on Christmas Day", "Thinking of Meera"), ("Dadi passed away. She was married to Dada for 60 years", "In Memory of Dadi"),
+                       ("Christmas party for everyone. We lost Grandpa this year", "Merry Christmas"), ("Our wedding on Sunday. We lost Dad last year", "Congratulations"), ("Welcome baby Kabir. His grandpa passed away last month", "Welcome Baby Kabir"),
+                       ("Mum's birthday. We lost her in May", "In Memory of Mum"), ("It's Dad's birthday. He died last year. He loved roses", "In Memory of Dad"), ("Today would have been Mum's 70th birthday", "In Memory of Mum"), ("It's Mum's 70th birthday", "Happy Birthday Mum"),
+                       ("A page for my dad, who passed two years ago", "In Memory of Dad"), ("A page for Grandpa who is in heaven now", "In Memory of Grandpa"), ("Punyatithi page for my father", "In Memory of Father"),
+                       ("Thinking of you page for Priya, she lost her dad", "Thinking of Priya"), ("Sorry for your loss page for Anita", "Thinking of Anita"), ("Rip open the presents, it is Maya's birthday", "Happy Birthday Maya"), ("New Year's Eve. We visit the Lincoln Memorial after", "Happy New Year"),
+                       ("Celebration of life for Grandpa. He loved roses.", "In Memory of Grandpa"), ("A page for Grandpa, who is no longer with us. He loved roses.", "In Memory of Grandpa"), ("A page to remember Grandpa. We lost him last month.", "In Memory of Grandpa"),
+                       ("A page in remembrance of Grandpa.", "In Memory of Grandpa"), ("A page for Grandpa, who passed away last year. He loved roses.", "In Memory of Grandpa"), ("Grandpa's death anniversary", "In Memory of Grandpa"), ("A memorial page", "In Loving Memory")]:
+        got = chore.house_plan(text)
+        loud = [i["idea"] for i in got["ideas"] if re.search(chore.LOUD, i["idea"])]
+        check("whose page it is: " + text[:52], got["sign"] == sign and (not sign.startswith(("In ", "Thinking")) or not loud and got["picture"] == "heart") if sign else not got["sign"].startswith(("In ", "Thinking")), (got["sign"], loud))
+    for text, want in [("She will die if she eats nuts", (["nuts"], True)), ("Careful, nuts", (["nuts"], True)), ("Nut trouble for her, so be careful", (["nut"], True)), ("She is vegan", (["vegan"], True)), ("She has an allergy", (["allergy"], True)), ("She's allergic to flowers", ([], False)), ("She is vegetarian", (["vegetarian"], True)),
+                       ("She is allergic to nuts", ([], False)), ("She has no allergies", ([], False)), ("She loves chocolate cake", ([], False)), ("We want lots of fruit", ([], False)), ("Dairy-free and nut-free please", ([], False)), ("She loves tigers. Ben is coming too", ([], False))]:
+        got = taste.half_heard("Neha's birthday. " + text)
+        check("a food that was not understood is asked about: " + text, got == want, got)
+    for text in ("Nuts are dangerous for her", "Nuts make her ill", "She cannot tolerate nuts", "no nuts no balloons", "No nuts please, she is allergic", "She doesn't eat nuts", "Nut allergy!", "Nut-free cake please", "She has a serious allergy to nuts", "She can't eat nuts"):
+        away = [s["what"].lower() for s in taste.said("Neha's birthday. " + text) if s["no"]]
+        check("a food to keep out is heard: " + text, away in (["nuts"], ["nut"], ["nuts", "balloons"]), away)
+    ben_big = {"name": "Ben", "who": "", "likes": [], "avoid": [], "style": "big", "plays": ""}
+    calm = chore.read_plan('{"sign": "For Ben", "decorations": [{"what": "a giant disco ball", "person": 1}, {"what": "a confetti cannon"}, {"what": "candles", "person": 1}]}', [ben_big], "A page in memory of Ben, who died last week.")
+    check("the AI's page for somebody who died is quiet too", ([i["idea"] for i in calm["ideas"]], calm["ideas"][0]["bold"], calm["picture"]) == (["candles"], 0, "heart"), calm)
     check("and the AI's plan is held to the same words", [i["idea"] for i in chore.read_plan('{"sign": "Hello", "decorations": ["balloons", "a tiger"]}', (), "A party. No balloons please.")["ideas"]] == ["a tiger"])
     crowd = {n.lower(): {"name": n, "who": who, "city": "", "visits": [], "brought": [], "told": [{"what": what, "day": "2026-12-20"}]}
              for n, who, what in [("Will", "friend", "snakes"), ("Hope", "the", "ghosts"), ("Asha", "sister", "robots"), ("Maya", "", "tigers")]}
@@ -437,6 +543,192 @@ def cards_and_gifts():
 BASE = "http://localhost:8080"
 
 
+def make_real():
+    """"Make it real", with a pretend map and a pretend Razorpay."""
+    def shop(n, name, kind="bakery", **tags):
+        return {"type": "node", "id": n, "lat": 18.5, "lon": 73.9 + n / 1000, "tags": dict({k.replace("_", ":"): v for k, v in tags.items()}, name=name, shop=kind)}
+
+    asked, sent, down = [], [], [False]
+    bakers = [shop(1, "Big Chain", brand="Big Chain", opening_hours="24/7"), shop(2, "Many"), shop(3, "Many"), shop(4, "Many"), shop(5, "Lane Bakery"),
+              dict(shop(6, "Kind <b>Oven</b>"), tags={"shop": "bakery", "name": "Kind <b>Oven</b>", "opening_hours": "Mo-Su", "website": "x"}),
+              shop(7, "Cake Corner", "pastry"), shop(8, "x"), {"type": "node", "id": 9}, shop(10, "Shoes", "shoes")]
+    toys = [shop(20, "Toy Box", "toys"), shop(21, "Gift Hut", "gift"), shop(22, "Play Barn", "toys")]
+
+    def pretend_map(q):
+        asked.append(q)
+        if down[0]:
+            real.map_rests["until"] = time.time() + 60
+            raise real.Refused("The map does not answer right now. Try again in a minute.")
+        return toys if "toys" in q else bakers
+
+    pay = {"key": "test", "status": "created", "paid": 0, "n": 0}
+
+    def pretend_razorpay(base, method, path, body=None, timeout=20):
+        sent.append((method, path, body))
+        if body and body.get("upi_link"):
+            return (400, {"error": {"description": "UPI Payment Links is not supported in Test Mode. Please experience the product in Live Mode."}}) if pay["key"] == "test" \
+                else (200, {"id": "plink_LIVE1234"}) if pay["key"] == "live" else (401, {"error": {"description": "The api key provided is invalid"}})
+        if method == "GET":
+            return 200, {"status": pay["status"], "amount_paid": pay["paid"]}
+        if path.endswith("/cancel"):
+            return 200, {}
+        pay["n"] += 1
+        return 200, {"id": "plink_ABC%05d" % pay["n"], "short_url": "https://rzp.io/i/abc%d" % pay["n"], "amount": body["amount"]}
+
+    def key(kind):
+        """A connector with this kind of key, or none."""
+        pay["key"] = kind
+        real.proven.clear()
+        base, why = None, ""
+        if kind:
+            try:
+                base = "http://gateway" if real.is_test_key("http://gateway") else None
+                why = "" if base else "not a test key"
+            except real.Refused as no:
+                why = str(no)
+        real.till_state.update(at=time.time() + 9999, base=base, why=why)
+
+    was = real.ask_map, real.talk
+    real.ask_map, real.talk = pretend_map, pretend_razorpay
+    try:
+        taste.learn("Asha loves snowmen. Asha does not like nuts or clowns. Neel loves tigers.")
+        book = guests.load()
+        book["asha"]["city"], book["neel"]["city"] = "Pune", ""
+        guests.save(book)
+        def gift(name, slot="host", kind="cookie", like="snowmen", what="a giant snowman cookie"):
+            return gifts.wrap({"name": name, "kind": kind, "what": what, "like": like, "picture": "x", "big": True, "why": ""}, slot, "h-test")["id"]
+        a, n, v = gift("Asha"), gift("Neel", kind="pet", like="tigers", what="a giant tiger"), gift("Ben", "visitor")
+        key(None)
+        p = real.look(a, True)
+        names = [s["name"] for s in p["shops"]]
+        check("real shops from the map: small ones first, no markup, no chain while there are others", p["status"] == "choose" and p["city"] == "Pune"
+              and names == ["Kind bOven/b", "Lane Bakery", "Cake Corner"], names)
+        check("it says why, from what the map really says", p["shops"][0]["why"] == "A bakery, not a chain, as far as the map knows, its opening hours are on the map", p["shops"][0]["why"])
+        check("the words fit a real shop: not giant, with the nuts kept out and the clowns left out",
+              p["words"] == "Hello! I would like a big snowman cookie, for Asha. I can pay up to {LIMIT}. Please, no nuts. Can you make it?", p["words"])
+        n_asked = len(asked)
+        real.look(a, True)
+        check("a city is asked for once, and only its rough spot leaves", len(asked) == n_asked == 1 and "18.5,73.9" in asked[0] and not re.search("Asha|Pune|snow", asked[0]), asked[0])
+        q = real.look(n, True)
+        check("no city on the card: it asks, and a street address is no city", q["status"] == "city" and real.look(n, True, "12 Hill Road")["status"] == "city")
+        q = real.look(n, True, "leeds")
+        check("a pet is a soft toy from a toy shop, never a live animal", q["shops"][0]["name"] == "Toy Box" and "a soft toy tiger" in q["words"] and "Leeds" == q["city"], q["words"])
+        check("a yes needs a shop and a limit from the screen", all(refused(real.yes, a, True, s, l) for s, l in
+              (("node/999", 500), ("node/6", 400), ("node/6", "500"), ("node/6", True), (None, 500), ("node/6", 1000000))))
+        check("the host's gifts are closed to visitors, and a bad name finds nothing", all(refused(real.look, g, m) for g, m in ((a, False), (v, True), ("../x", False), ("", True))))
+        r = real.yes(a, True, "node/5", 300)
+        check("with no key it ends at the practice till, and is written down", r["status"] == "paid" and r["by"] == "practice" and r["picked"]["name"] == "Lane Bakery" and r["limit"] == 300 and not r["pay"]
+              and real.look(a, True)["status"] == "paid" and not sent)
+        check("start again: the plan is new, the city is kept", real.no(a, True)["status"] == "choose" and real.look(a, True)["city"] == "Pune")
+        q = real.look(v, False)
+        check("a shop in Leeds is paid in pounds, in Lisbon in euros, in Boston in dollars", (q["money"], list(q["limits"]), q["limit"]) == ("£", [10, 20, 30], 20) and refused(real.yes, v, False, "node/6", 500)
+              and [real.money(places.find(c)["tz"])[0] for c in ("Lisbon", "Boston", "Kochi", "Dubai")] == ["€", "$", "₹", "US$"], q["money"])
+        r = real.yes(v, False, "node/6", 20, "Mumbai")
+        check("a visitor plays it through for a made-up person, and nothing is kept", r["status"] == "paid" and r["by"] == "practice" and r["city"] == "Leeds" and r["made_up"]
+              and not os.path.exists(gifts.place(v + ".real")) and real.look(v, False)["status"] == "choose")
+
+        key("live")
+        check("a real key is found out: its link is cancelled and the key is not used", real.till_state["base"] is None and sent[-1][1] == "/payment_links/plink_LIVE1234/cancel")
+        r = real.yes(a, True, "node/6", 500)
+        check("then no payment link is ever made", r["by"] == "practice" and pay["n"] == 0 and "not a test key" in r["why"])
+        real.no(a, True)
+        key("broken")
+        check("a key that cannot be proven is not used either", real.till_state["base"] is None and real.yes(a, True, "node/6", 500)["by"] == "practice" and pay["n"] == 0)
+        real.no(a, True)
+
+        key("test")
+        del sent[:]
+        r = real.yes(a, True, "node/6", 500)
+        check("with a test key: one test link, for the limit the host said yes to", r["status"] == "paying" and r["pay"] == "https://rzp.io/i/abc1" and [x[2]["amount"] for x in sent] == [100, 50000] and "TEST" in sent[1][2]["description"])
+        check("Razorpay hears no name, no wish and no city", not re.search("asha|pune|snow|oven", json.dumps(sent).lower()))
+        check("a second yes changes nothing", real.yes(a, True, "node/5", 1000)["pay"] == r["pay"] and pay["n"] == 1)
+
+        def later(status, paid=0):
+            pay.update(status=status, paid=paid)
+            real.write(real.path(a), dict(real.load(a), asked=0))
+            return real.look(a, True)
+
+        check("a payment that is too small is no payment", later("paid", 100)["status"] == "paying")
+        check("only Razorpay's own answer ends it", later("paid", 50000)["status"] == "paid" and real.look(a, True)["by"] == "razorpay")
+        real.no(a, True)
+        real.yes(a, True, "node/6", 300)
+        r = later("expired")
+        check("a link that ran out: the host may say yes again", r["status"] == "choose" and "closed" in r["why"], r["why"])
+        real.yes(a, True, "node/6", 300)
+        real.no(a, True)
+        check("taking the yes back closes the link", sent[-1][1].endswith("/cancel") and real.look(a, True)["status"] == "choose")
+        real.write(os.path.join(turn.DATA, "till.json"), {"links": real.LINKS})
+        made = pay["n"]
+        check("it stops before Razorpay's own limit on test links", real.yes(a, True, "node/6", 300)["by"] == "practice" and pay["n"] == made)
+
+        os.remove(os.path.join(turn.DATA, "till.json"))
+        real.no(a, True)
+        pay["key"] = "live"                           # somebody puts a real key behind the same connector
+        r, r2 = real.yes(a, True, "node/6", 300), (real.no(a, True), real.yes(a, True, "node/6", 300))[1]
+        probes = [x for x in sent if x[2] and x[2].get("upi_link")]
+        check("a key that was changed to a real one is found out before the link, and only asked once", r["by"] == r2["by"] == "practice" and "not a test key" in r["why"] and pay["n"] == made
+              and sent[-1][1] == "/payment_links/plink_LIVE1234/cancel" and sent[-2] == probes[-1], sent[-2:])
+        check("a visitor never reaches Razorpay", real.yes(v, False, "node/6", 20)["by"] == "practice" and pay["n"] == made)
+        down[0] = True
+        real.no(a, True)
+        check("the map is down: a city that is known still works, a new one says so", real.look(a, True)["status"] == "choose" and "map does not answer" in refused(real.look, n, True, "Mumbai"))
+        many = len(asked)
+        refused(real.look, n, True, "Delhi")
+        check("and the map is left in peace for a minute", len(asked) == many)
+        real.map_rests["until"] = 0.0
+        down[0] = False
+
+        # ---- the words for the baker, a map that gives up, a wipe in the middle, a town that is not in the list
+        def told(*avoid):
+            say, unsaid = real.words({"kind": "cake", "what": "a rose cake", "like": "roses", "name": "Om"}, {"avoid": list(avoid)})
+            return (say.split("{LIMIT}.")[1].replace(" Can you make it?", "") + "".join(" (%s)" % u for u in unsaid)).strip()
+        for avoid, want in [(["cashews"], "Please, no cashews."), (["almonds", "cashews"], "Please, no almonds and no cashews."), (["cheese"], "Please, no cheese."), (["clowns", "balloons"], ""), (["food colouring", "paneer"], "Please, no food colouring and no paneer."),
+                            (["cookies"], ""), (["jackfruit"], "Please, no jackfruit."), (["needles"], "(needles)"), (["nut", "loud music in the evening"], "Please, no nut."), (["unicorns", "butterflies"], ""), (["grapes", "the dark"], "Please, no grapes. (the dark)")]:
+            check("the baker hears: " + ", ".join(avoid), told(*avoid) == want, told(*avoid))
+        one, answers, rest = real.one_map, [], real.time.sleep
+        try:
+            real.one_map = lambda url, q, t: (answers.append(url), {"elements": [], "remark": "runtime error: Query timed out"} if len(answers) == 1 else {"elements": bakers})[1]
+            real.time.sleep = lambda s: None
+            check("a map that ran out of time is asked again, somewhere else", was[0]("x") == bakers and len(set(answers)) == 2, answers)
+        finally:
+            real.one_map, real.time.sleep = one, rest
+        nothing, real.ask_map = real.ask_map, lambda q: []
+        spot = places.find("Chennai")
+        empty = real.shops(spot, "sweet")
+        shelf = real.kept()
+        shelf["13.1,80.3,sweet"]["t"] -= 700
+        real.write(real.shelf(), shelf)
+        real.ask_map = nothing
+        check("no shop there is only believed for ten minutes", empty == [] and len(real.shops(spot, "sweet")) > 2)
+
+        def wiped_meanwhile(q):
+            real.forget()
+            return bakers
+        real.ask_map = wiped_meanwhile
+        real.shops(places.find("Kochi"), "sweet")
+        check("a wipe while the map is thinking leaves no city behind", not [k for k in real.kept() if k.startswith("10.0,76.3")], list(real.kept()))
+        real.ask_map = nothing
+        find, looked = places.find, []
+        try:
+            places.find = lambda c: (looked.append(c), {"name": "Tirur", "lat": 10.9, "lon": 75.9, "tz": "Asia/Kolkata"} if c == "Tirur" and len(looked) == 1 else find(c) if c != "Tirur" else None)[1]
+            ok = real.look(n, True, "Tirur")["status"] == "choose" and real.yes(n, True, "node/20", 500, "Tirur")["status"] == "paid"
+            check("a town that is not in the list is looked up once", ok and looked == ["Tirur"], looked)
+        finally:
+            places.find = find
+        real.no(n, True)
+        real.write(real.path(n), {})
+        check("a yes with no city says so", "Which city" in refused(real.yes, n, True, "node/20", 500))
+        real.map_rests["until"] = 0.0
+        real.yes(a, True, "node/6", 300)
+        chore.forget()
+        left = os.listdir(gifts.place())
+        check("a wipe takes the plans and the cities, and leaves the made-up people", not [f for f in left if f.startswith("h-")] and v + ".json" in left and list(real.kept()) and
+              all(k.startswith(("18.5,73.9", "53.8,-1.5", "38.7,-9.1")) for k in real.kept()), left)
+    finally:
+        real.ask_map, real.talk = was
+        real.map_rests["until"] = 0.0
+
+
 def call(path, body=None, host=""):
     req = urllib.request.Request(BASE + path, data=json.dumps(body).encode() if body is not None else None,
                                  headers={"Content-Type": "application/json", "X-Burst-Host": host})
@@ -462,7 +754,7 @@ def wait_for(look, secs):
     return None
 
 
-def real(part):
+def on_the_tree(part):
     from playwright.sync_api import sync_playwright
     key, out = room.host_key(), "/tmp/phonetest"
     os.makedirs(out, exist_ok=True)
@@ -553,6 +845,33 @@ def real(part):
                 small.screenshot(path=out + "/gift-%dx%d.jpg" % (w, h), type="jpeg", quality=80)
                 small.close()
             check("every word of a giant gift can be read on a small screen", all(fits), fits)
+            # ---- "Make it real": a real shop on the map, and a payment that is only a test
+            gid = c["gifts"][0]["url"][6:]
+            page.click('#cList button[data-real="%s"]' % gid)
+            page.wait_for_function("document.querySelector('#real') && !/One moment/.test(document.querySelector('#real').textContent)", timeout=90000)
+            page.wait_for_timeout(500)
+            page.screenshot(path=out + "/real-choose.jpg", type="jpeg", quality=80)
+            real_shops = page.locator("#real input[name=realShop]").count()
+            check("a gift for a made-up person finds real shops in their city", 1 <= real_shops <= real.SHOWN and "OpenStreetMap" in page.inner_text("#real") and c["gifts"][0]["name"] in page.inner_text("#real h2"), page.inner_text("#real h2") + " | " + "; ".join(page.locator("#real fieldset >> nth=0 >> b:not(.good)").all_inner_texts()))
+            page.click("#real .limits label >> nth=2")
+            check("the limit is the visitor's own, in the words and on the button", "1,000" in page.inner_text("#realWords") and "1,000" in page.inner_text("#realYes") and "(test)" in page.inner_text("#realYes"), page.inner_text("#realWords"))
+            page.click("#realYes")
+            page.wait_for_function("/went through/.test(document.querySelector('#real h2').textContent)", timeout=30000)
+            paid = page.inner_text("#real")
+            page.screenshot(path=out + "/real-paid.jpg", type="jpeg", quality=80)
+            check("a yes is a test, and the window says so", "nothing was ordered" in paid and "No real money moved" in paid and "Test: nothing is ordered" in paid and not re.search(r"on its way|delivered|order number", paid, re.I))
+            check("a visitor's yes is kept nowhere", not os.path.exists(gifts.place(gid + ".real")))
+            page.keyboard.press("Escape")
+            check("the window closes with Escape", not page.locator("#real[open]").count())
+            phone.goto(BASE + "/")
+            phone.wait_for_selector('#cList button[data-real="%s"]' % c["gifts"][1]["url"][6:], timeout=15000)
+            phone.click('#cList button[data-real="%s"]' % c["gifts"][1]["url"][6:])
+            phone.wait_for_selector("#realYes", timeout=90000)
+            phone.wait_for_timeout(500)
+            phone.screenshot(path=out + "/real-phone.jpg", type="jpeg", quality=80)
+            box = phone.locator("#real").bounding_box()
+            check("on a phone the window fits the screen, and its button can be reached", box["x"] >= 0 and box["x"] + box["width"] <= 390 and phone.locator("#realYes").bounding_box()["height"] >= 40, box)
+            check("nobody makes a gift real that is not there", call("/api/real", {"id": "v-aaaaaaaaaaaaaaaa"})[0] in (404, 409) and call("/api/real", {"id": "../state"})[0] in (404, 409) and call("/api/host/real", {"id": gid}, host="nope")[0] == 403)
             check("a made-up gift name finds nothing", call("/gift/v-aaaaaaaaaaaaaaaa")[0] == 404 and call("/api/gift/open", {"id": "../state"})[0] == 404)
             phone.goto(BASE + "/")
             phone.wait_for_timeout(2500)
@@ -591,6 +910,30 @@ def real(part):
             host.screenshot(path=out + "/chore-host-after.jpg", type="jpeg", quality=80, full_page=True)
             check("there is something for each of them, and a gift each", "for Ben" in json.dumps(c) and [g["name"] for g in c["gifts"]] == ["Maya", "Ben"], [g["what"] for g in c["gifts"]])
             check("the card it just learned is on the host's screen", "tigers" in host.inner_text("#tastes") and "Ben" in host.inner_text("#tastes"))
+
+            # ---- the host makes a gift real: they say the city first, then they choose
+            hid = c["gifts"][0]["url"][6:]
+            check("a stranger cannot make the host's gift real", call("/api/real", {"id": hid})[0] in (404, 409) and call("/api/host/real", {"id": hid}, host="nope")[0] == 403)
+            host.click('#choreList button[data-real="%s"]' % hid)
+            host.wait_for_selector("#realCity", timeout=20000)
+            host.screenshot(path=out + "/real-city.jpg", type="jpeg", quality=80)
+            host.fill("#realCity", "Pune")
+            host.keyboard.press("Enter")
+            host.wait_for_selector("#realYes", timeout=90000)
+            host.wait_for_timeout(500)
+            host.screenshot(path=out + "/real-host.jpg", type="jpeg", quality=80)
+            second = host.locator("#real input[name=realShop]").count() > 1
+            picked = host.locator("#real fieldset >> nth=0 >> label.pick >> nth=%d >> b >> nth=0" % second).inner_text()
+            host.locator("#real fieldset >> nth=0 >> label.pick >> nth=%d >> input" % second).check()
+            host.click("#realYes")
+            host.wait_for_function("/went through|Now you pay/.test(document.querySelector('#real h2').textContent)", timeout=60000)
+            check("the host picks the shop, and the yes is for that shop", picked in host.inner_text("#real") and "nothing was ordered" in host.inner_text("#real"), picked)
+            host.reload()
+            host.wait_for_selector('#choreList button[data-real="%s"]' % hid, timeout=15000)
+            host.click('#choreList button[data-real="%s"]' % hid)
+            host.wait_for_function("/went through/.test((document.querySelector('#real h2') || {}).textContent)", timeout=20000)
+            check("the host's yes is still there after a reload", picked in host.inner_text("#real"))
+            host.keyboard.press("Escape")
 
             # ---- a party on the page it got ready
             host.click("#choreActs button[data-do=party]")
@@ -660,7 +1003,7 @@ def live_test(part=""):
     guests.brought("Ben", "neighbour", "", "Happy New Year", "a snowman wearing sunglasses", "a snowman", False, "2026-12-28")
     guests.brought("Ben", "neighbour", "", "Happy New Year", "a giant disco ball", "a disco ball", False, "2026-12-28")
     try:
-        real(part)
+        on_the_tree(part)
     finally:
         if room.current():
             room.close_room()

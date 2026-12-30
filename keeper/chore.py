@@ -32,6 +32,7 @@ import decorators
 import gifts
 import guests
 import housekit
+import real
 import room
 import taste
 import turn
@@ -313,24 +314,49 @@ def forget():
             if f.startswith("h-"):
                 gone(shelf(f))
         gifts.forget(keep=lambda g: g["id"].startswith("v-"))
+        real.forget()
 
 
 # ---- reading a chore with no AI ------------------------------------------
 
 # (what the chore says, the sign, the picture, what the house adds when the chore names too little)
 BIRTHDAY = r"birthday|b-?day|turning \d+|turns \d+"
-# A page to remember somebody is quiet: no confetti, no gifts, and nobody else's giant disco ball.
-QUIET = r"\bpassed away\b|\bdeath\b|\bdied\b|\bin (?:loving )?memory\b|\bmemorial\b|\bfuneral\b|\brest in peace\b"
+# A page to remember somebody is quiet: no confetti, no gifts, and nobody else's giant disco ball. It is only quiet when
+# the page is for the one who died: "Maya's birthday, her hamster died last week" is still Maya's birthday.
+GONE = r"\b(?:passed away|passed (?=(?:on|last|this|yesterday|peacefully|recently|suddenly|\w+ (?:day|week|month|year)s? ago|in (?:his|her|their) sleep|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{4})\w*)\b)|left (?:us(?= (?:on|last|this|yesterday|forever|too soon|in (?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{4})\w*)\b|[.,;])|for (?:his|her|the) heavenly)|would have (?:been|turned) (?=\d+(?: (?:today|tomorrow|now|this|on|next|in|and|years)\b|[.,;!]|$))|died\b(?! laughing)|expired\b|(?:is|are) no more\b|(?:is|are) (?:no longer with us|not with us any ?more)|(?:is|are) (?:now )?in heaven)"
+FOR_THEM = r"\b(?:in (?:loving |fond )?(?:memory|remembrance) of|to remember|remembering|(?:we|i)(?:['’]ve| have)? lost|celebration of life (?:for|of)|the life of|" \
+           r"would have been(?=[\w’' ]{2,40}(?:birthday|anniversary)\b(?! (?:party|dinner|lunch|trip)))|funeral (?:page )?(?:for|of)|memorial (?:page )?for|rest in peace,?|r\.?i\.?p\.?,?|(?:my|our) late)\s+"
+QUIET = r"\bin (?:loving |fond )?(?:memory|remembrance)\b|\bmemorial\b(?! (?:hall|park|school|club|ground|hospital|stadium|library|day|building|church|auditorium)\b)" \
+        r"|\bfuneral\b|\bcondolences?\b|\bprayer meet(?:ing)?\b|\brest in peace\b|\bcelebration of (?:his |her |their )?life\b|\bdeath anniversary\b|\b(?:barsi|punya ?tithi|shraddh?|tehravin|besna|uthamna|shraddhanjali)\b" \
+        r"|\bsympathy\b|\bsorry for (?:your|her|his|their) loss\b|\blost (?:his|her|their) (?:%s|dog|cat|pet|baby)\b(?!['’]s| (?:tooth|teeth|weight|fat|shoes?|toys?)\b)" % "|".join(taste.FAMILY)
+# "We miss you Dad" is quiet too. "We will miss you" is for somebody who moves away.
+MISS = r"(?<!ll )(?<!t )(?<!not )\bmiss(?:ing)? (?:you|him|them|her(?=\s*(?:$|[.,!?;\n]|(?:so|very|a lot|and|this|every)\b)))\b"
+# Somebody living who passed an exam or left for a new job, and what else is lost: "We lost Priya to Google", "Maya's toy", "our Goa trip".
+# When it is not clear, the page is quiet: a party for somebody who died is the worse mistake.
+EXAM = r"\bexams?\b|\btests?\b|\bboards\b|driving|licen[cs]e|interview|congrat|well done|distinction|\bmarks\b|\battempt|party for|\d ?%|\b(?:we|i)(?:['’]re| are| am|['’]m) (?:\w+ )?proud of"
+MOVED = r"\bnew (?:job|school|college|city|company|team|role)\b|\bjoin(?:ed|ing)\b(?! (?:the|her|his|god|jesus)\b)|\bmoved\b|\bresigned\b|\bto (?:study|work|live)\b|\bfor (?:college|university|school|work)\b"
+EVENT = r"(?:birthday|b-?day|party|wedding|graduation|trip|holidays?|vacation|reunion|concert|match|game)\b"
+ILL = r"(?i:covid|corona|cancer|alzheimer|parkinson|dengue|malaria|typhoid|tubercul|tb\b|hiv\b|aids\b|als\b|leuk|lymph|dementia|diabet|pneumonia|sepsis|swine|h1n1|ebola)"
+NOT_LOST = r"[A-Z][\w-]*(?:['’]s\s+(?!(?:%s)\b)|\s+(?:to (?:(?!%s)[A-Z]|a (?:new|better)\b)|vs?\b|against\b))" % ("|".join(taste.RELATIONS), ILL)
+NOT_MISSED = r"[A-Z][\w-]*(?:['’]s\s+(?:[\w’'-]+ ){0,3}|\s+)" + EVENT
+# What the one who died was, had and loved asks for no party: "He loved Christmas", "She was married for 60 years".
+ONCE = r"\b(?:he|she|they|his|her|their)\b(?: [\w’'-]+){0,3}? (?:was|were|had|won|loved|liked|enjoyed|adored|used|taught)\b[^.!?;\n]*|[^.!?;\n]*\bwas (?:his|her|their|a|an)\b[^.!?;\n]*"
+KIN = [set(k.split()) for k in ("nana nanu dada grandpa grandad granddad grandfather thatha", "nana nani dadi grandma granny grandmother ammamma",
+                                "dad daddy papa father appa", "mum mom mama mummy mommy mother amma", "aunt aunty auntie")]
+OWN = set("nana nani nanu dada dadi thatha ammamma granny".split())       # "Nani's birthday. Nana died last year": two people
+LOUD = r"confetti|disco|firework|popper|party|cannon|explo|burst|crackers"
 FEASTS = r"\b(navratri|dussehra|janmashtami|pongal|onam|lohri|ugadi|baisakhi|raksha bandhan|ganesh chaturthi|easter|halloween|thanksgiving|hanukkah|" \
          r"valentine['’]?s day|(?:mother|father|women|children|teacher)['’]?s['’]? day|independence day|republic day)\b"
 OCCASIONS = [
-    (QUIET, "In Loving Memory", "heart", ["flowers falling", "candles"]),
+    ("(?!)", "In Loving Memory", "heart", ["flowers falling", "glowing candles"]),        # chosen by remembered(), below
     (BIRTHDAY, "Happy Birthday", "cake", ["balloons floating up", "a confetti cannon", "twinkling stars"]),
     (r"new year", "Happy New Year", "fireworks", ["fireworks", "twinkling stars", "falling confetti"]),
     (r"anniversary", "Happy Anniversary", "rings", ["hearts floating up", "falling roses", "twinkling stars"]),
     (r"wedding|married|engage[dm]", "Congratulations", "rings", ["hearts floating up", "falling roses", "a confetti cannon"]),
-    (r"bab(?:y|ies)\b", "Welcome Baby", "baby", ["twinkling stars", "butterflies flying", "balloons floating up"]),
-    (r"graduat|\bexams?\b|\bdegree\b|\bpassed\b", "Congratulations", "cap", ["a confetti cannon", "twinkling stars", "balloons floating up"]),
+    (r"bab(?:y|ies)\b(?! (?:tooth|teeth))", "Welcome Baby", "baby", ["twinkling stars", "butterflies flying", "balloons floating up"]),
+    (r"^(?!.*\b(?:passed|cleared|topped)\b).*(?:good luck|all the best|best of luck|best wishes)\b.*\b(?:exams?|tests?|boards?|interview|finals?)\b", "Good Luck", "cap", ["twinkling stars", "balloons floating up", "hearts floating up"]),
+    (r"farewell|good-?bye|bon voyage", "Farewell", "heart", ["flowers falling", "twinkling stars", "balloons floating up"]),
+    (r"graduat|\bexams?\b|\bdegree\b|\bboards\b|\bpassed (?:\w+ ){0,3}(?:tests?|class|interview|finals?)\b", "Congratulations", "cap", ["a confetti cannon", "twinkling stars", "balloons floating up"]),
     (r"new (?:home|house|flat|place)|house-?warming", "Happy New Home", "house", ["flowers falling", "twinkling fairy lights", "balloons floating up"]),
     (r"welcome|com(?:es|ing) home|com(?:es|ing) back", "Welcome Home", "house", ["balloons floating up", "flowers falling", "twinkling stars"]),
     (r"thank", "Thank You", "heart", ["hearts floating up", "flowers falling", "twinkling stars"]),
@@ -339,37 +365,120 @@ OCCASIONS = [
     (r"\beid\b", "Eid Mubarak", "party", ["twinkling stars", "lanterns rising", "a small moon"]),
     (r"\bholi\b", "Happy Holi", "party", ["a confetti cannon", "flowers falling", "balloons floating up"]),
     (r"christmas|xmas", "Merry Christmas", "tree", ["falling snow", "twinkling fairy lights", "a small snowman"]),
+    (r"get well|feel better|speedy recovery", "Get Well Soon", "heart", ["flowers falling", "hearts floating up", "twinkling stars"]),
+    (r"good luck|all the best|best of luck", "Good Luck", "cap", ["twinkling stars", "balloons floating up", "hearts floating up"]),
+    (r"congrat|promot(?:ed|ion)\b|\bnew job\b", "Congratulations", "party", ["a confetti cannon", "twinkling stars", "balloons floating up"]),
+    (r"\bcheer(?:ing)? (?:\w+ ){1,3}up\b|\bcheer up\b", "Cheer Up", "heart", ["balloons floating up", "hearts floating up", "twinkling stars"]),
     (r"party|celebrat|page|sign|decorat|reunion|picnic", "Let’s Celebrate", "party", ["balloons floating up", "a confetti cannon", "twinkling stars"]),
 ]
+def who_died(text, at):
+    """Who the word "died" at this place is said of: [(called, on a sign)], two for "Mum and Dad died", or [None] for somebody who is not named here, or for a pet."""
+    before, full = text[:at], dict(taste.called(text))
+    while True:
+        m = re.search(r"([\w’'-]+)[\s,]*$", before)
+        word = m.group(1).lower() if m else ""
+        if word not in ("has", "have", "had", "just", "recently", "sadly", "also", "suddenly", "now", "since", "both"):
+            break
+        before = before[:m.start()]
+    if word not in ("he", "she", "they", "who"):
+        return taste.ending(before.rstrip(" ,")) or [None]
+    two = taste.ending(before[:m.start()].rstrip(" ,")) if word == "who" else taste.called(text) if word == "they" else []
+    if len(two) == 2 and (word == "they" or len({t[0].lower() in taste.FAMILY for t in two}) == 1):
+        return two
+    seen = taste.mentions(before[:m.start()])
+    could = [n for n, g in seen if word in ("who", "they") or g in ("", word)]
+    could = could[-1:] if word == "who" else list(dict.fromkeys(could))
+    if len(could) == 1 and could[0]:
+        return [(could[0], full.get(could[0], could[0]))]
+    return [None] if seen else (taste.called(text) or [None])[:1]
+
+
+def remembered(text):
+    """Is this a quiet page? None when it is not, or {signs: what its sign may say, the fullest first; who: the one who died, or ""}.
+
+    "In Memory of Grandpa" needs words that say Grandpa died. A page for somebody who lost a person or a pet says
+    "Thinking of Meera". A birthday stays a birthday when the death is somebody else's."""
+    mine, low = [n.lower() for n in heroes(text)], text.lower().replace("death anniversary", "")
+    # "Grandpa passed away on Diwali" does not ask for a Diwali page, "in memory of our baby" does not welcome one.
+    cut = re.split(r"(?:%s|%s|%s)[^.!?;\n]*" % (FOR_THEM, GONE, QUIET), low)
+    late, feasts = re.sub(ONCE, " ", " ".join(cut)), ("Happy Birthday", "Happy New Year", "Happy Diwali", "Eid Mubarak", "Happy Holi", "Merry Christmas")
+    asked = re.search(QUIET + r"|\bto remember\b|\bremembering\b|\br\.?i\.?p\b", low)                # it is a page to remember them, and not only said that they died
+    only = {} if mine else {"Welcome Baby": r"new ?born|new bab|baby shower|had a bab", "Thank You": r"thank[ -]?(?:you|s) (?:page|card|sign|note|party)", "Good Luck": "(?!)", "Farewell": "(?!)"}
+    happy = re.search(FEASTS, late) or any(re.search(only.get(o[1], o[0]), late if mine or o[1] in feasts or not asked else cut[0]) for o in OCCASIONS[1:-1])
+    dead = []
+    for m in re.finditer(FOR_THEM, text, re.I):
+        after = re.sub(r"^(?:my|our)\s+(?:(?:dear|beloved|old|pet|best)\s+)*(?:dog|cat|puppy|kitten|parrot|rabbit|hamster|teacher|coach|boss|colleague|neighbou?r|classmate|roommate)\s+(?=[A-Z])", "", text[m.end():])       # "our dog Bruno" is Bruno
+        thing = re.sub(r"^(?:my|our|the)\s+", "", after)
+        kin = any(re.split(r"[^\w]", thing.lower())[0] in k for k in KIN)
+        if re.search("lost", m.group(0), re.I) and re.match(NOT_LOST, thing) and not (kin and " to " in thing[:20]) or re.search("remember", m.group(0), re.I) and not kin and re.match(NOT_MISSED, thing):
+            continue
+        if re.match(r"(?:him|her|them)\b(?!\s+(?!(?:in|on|to|last|this|two|three|a|some|and|so|yesterday|suddenly|recently)\b)[a-z])", after, re.I):
+            dead.append(next(((n, n) for n, _ in reversed(taste.mentions(text[:m.start()])) if n), (taste.called(text) or [None])[0]))
+        else:
+            dead += taste.starting(after) or ([None] if re.match(r"(?:her|his|their|[\w-]+['’]s)\s", after, re.I) else [])
+    for m in re.finditer(GONE, text, re.I):
+        said_of, phrase, rest = who_died(text, m.start()), m.group(0).lower(), re.split(r"[.!?;\n]", text[m.start():])[0]
+        if not (said_of[0] and any(said_of[0][0].lower() in k for k in KIN)) and not re.search(QUIET + r"|\bremember", text, re.I):
+            if phrase == "passed " and (re.match(r"[^.!?;,\n]*!", text[m.start():]) or re.search(EXAM, text, re.I)) or re.match("left us|(?:is|are) no", phrase) and re.search(MOVED, rest, re.I):
+                continue                                   # "Riya passed last week!", "Priya is no longer with us, she joined Google"
+        exam = re.search(r"\b(?:exams?|tests?|try|interview|class|boards)\b", rest, re.I)
+        if not exam and (said_of[0] or not re.match(r"expired|(?:is|are) no more|left us|.*heaven$", phrase)):       # a passport may expire too, and guests go home
+            dead += said_of
+
+    def is_hero(name):
+        return name.lower() in mine or any({name.lower(), h} <= k and not (happy and {name.lower(), h} & OWN) for k in KIN for h in mine)
+
+    named = [d for d in dead if d]
+    theirs = re.search(r"\b(?:his|her|their) (?:\w+ )?(?:birthday|b-?day|anniversary)\b", low)                    # "Remember Grandpa on his birthday. He died in 2019"
+    ours = [d for d in named if is_hero(d[0])] or (named if not mine and (theirs or not happy) else [])
+    if ours:
+        two = [d for i, d in enumerate(ours) if not any(d[0] == e[0] or any(d[0].lower() in k and e[0].lower() in k for k in KIN) for e in ours[:i])][:2]
+        names = [j.join(d[i] for d in two) for i in (1, 0) for j in (" and ", " & ")]                    # only who died, never the one who is left
+        return {"signs": ["In Memory of " + n for n in names] + ["In Loving Memory"], "who": ours[0][0], "all": [d[0] for d in two]}
+    miss = re.search(MISS, low) and not re.search(r"party|celebrat|will miss", low)
+    if happy or not (dead or miss or re.search(QUIET, text, re.I)):
+        return None
+    if miss and not dead or mine and (dead or re.search(r"\bcondolence|\bsympathy\b|\bsorry for\b|\blost (?:his|her|their)\b", low)):
+        return {"signs": ["Thinking of " + n for n in taste.on_a_sign(text)] + ["Thinking of You"], "who": ""}
+    return {"signs": ["In Memory of " + n for n in taste.on_a_sign(text)] + ["In Loving Memory"], "who": heroes(text)[0] if mine else ""}
+
+
+def for_page(text, people):
+    """(what remembered() says, whose taste counts on this page). A quiet page is only about one person."""
+    quiet = remembered(text)
+    if not quiet:
+        return None, list(people)
+    return quiet, [dict(p, style="") for p in people if p["name"] in heroes(text) + quiet.get("all", [quiet["who"]])]
+
+
 def house_plan(text, people=()):
     """A to-do list made with plain rules: what the chore asks for, then something for each person, then what suits
     the day. Raises Cannot when the words have nothing to do with a page."""
     said = taste.said(text)
     hit = next((o for o in OCCASIONS if re.search(o[0], text.lower())), None)
     feast = re.search(FEASTS, text, re.I)
-    if feast and (not hit or hit is OCCASIONS[-1]):
+    if feast and (not hit or hit in OCCASIONS[-5:]):
         hit = ("", "Happy " + " ".join(w[:1].upper() + w[1:] for w in feast.group(1).split()), "party", OCCASIONS[-1][3])
-    quiet = hit is OCCASIONS[0]
+    quiet, people = for_page(text, people)
+    if quiet:
+        hit = OCCASIONS[0]
     wants = [s for s in said if not s["no"] and housekit.read(s["what"])[0]]
     if not hit and not wants:
         raise Cannot("I cannot do that one. I can get a page ready: tell me who or what it is for, and what they love.")
     _, sign, picture, fill = hit or OCCASIONS[-1]
     quoted = re.search(r"[\"“]([^\"“”<>]{2,%d})[\"”]" % room.SIGN_CHARS, text)
-    name = taste.name_in(text)
-    if quiet:
-        people = [dict(p, style="") for p in people if p["name"] in name.split(" and ")]
+    names = taste.on_a_sign(text) if sign != "Welcome Baby" or re.search(r"(?i:\bbaby)\s+(?:(?i:girl|boy)\s+)?[A-Z]", text) else []       # "Priya's baby shower": the baby is not Priya
     if quoted:
         sign = quoted.group(1).strip()                     # words in quotes are the sign, as the host wrote them
-    elif name and quiet:
-        sign = "In Memory of " + name if len(name) <= room.SIGN_CHARS - 13 else sign
-    elif name and not feast and sign not in ("Merry Christmas", "Let’s Celebrate"):
-        both = name.replace(" and ", " & ")
-        sign = next((s for s in (sign + " " + name, sign + " " + both, both if both != name else "") if s and len(s) <= room.SIGN_CHARS), sign)
+    elif quiet:
+        sign = next(s for s in quiet["signs"] if len(s) <= room.SIGN_CHARS)
+    elif names and not feast and sign not in ("Merry Christmas", "Let’s Celebrate"):
+        sign = next((s for s in [sign + " " + n for n in names] + [n for n in names if " & " in n] if len(s) <= room.SIGN_CHARS), sign)
     avoid = [s["what"] for s in said if s["no"]] + [a for p in people for a in p["avoid"]]
     ideas = []
 
     def add(what, why, who="", bold=0):
-        if len(ideas) < MOST and not any(taste.same(what, x) for x in avoid + [i["idea"] for i in ideas]):
+        if len(ideas) < MOST and not (quiet and re.search(LOUD, what, re.I)) and not any(taste.same(what, x) for x in avoid + [i["idea"] for i in ideas]):
             ideas.append({"idea": what[:80], "why": why, "for": who, "bold": bold})
             return True
         return False
@@ -469,16 +578,19 @@ def read_plan(answer, people=(), text=""):
     if not 2 <= len(sign) <= room.SIGN_CHARS or not isinstance(listed, list):
         raise ValueError("the plan has no usable sign or list")
     away = {pic for a in [a for q in people for a in q["avoid"]] + [s["what"] for s in taste.said(text) if s["no"]] for pic in housekit.read(a)[0]}
-    ideas = []
+    ideas, quiet = [], bool(remembered(text))
     for d in listed:
         d = d if isinstance(d, dict) else {"what": d}
         what, who = tidy(d["what"], 80) if isinstance(d.get("what"), str) else "", person(d)
+        if quiet and re.search(LOUD, what, re.I):
+            continue                                       # a page to remember somebody has no confetti, whatever the AI says
         if len(what) > 2 and not away & set(housekit.read(what)[0]):
-            ideas.append({"idea": what, "why": "", "for": who["name"] if who else "", "bold": 2 if who and who["style"] == "big" else 0})
+            ideas.append({"idea": what, "why": "", "for": who["name"] if who else "", "bold": 2 if who and who["style"] == "big" and not quiet else 0})
     if not ideas:
         raise ValueError("the plan has no decorations")
     chosen = [g for g in p.get("gifts") or [] if isinstance(g, dict) and person(g)] if isinstance(p.get("gifts"), list) else []
-    return {"sign": sign, "picture": p.get("picture") if p.get("picture") in list(room.PICTURES) else "party",
+    picture = p.get("picture") if p.get("picture") in list(room.PICTURES) else "party"
+    return {"sign": sign, "picture": "heart" if quiet and picture in ("party", "fireworks", "trophy") else picture,
             "ideas": ideas[:MOST], "words": tidy(p.get("words"), 220), "unknown": [],
             "choices": {person(g)["name"]: [str(g.get("kind")), str(g.get("like"))] for g in chosen},
             "by": "the AI (%s)" % decorators.MODEL}
@@ -487,7 +599,7 @@ def read_plan(answer, people=(), text=""):
 def ai_plan(text, people):
     """The chore's own words go to the AI, and what the people in it like. The AI is not told whose taste it is unless
     the host typed that name in the chore: anybody else on the list is "another guest". A wish goes as it was typed."""
-    words = "The chore, between the marks:\n<<<%s>>>\n" % text
+    words, people = "The chore, between the marks:\n<<<%s>>>\n" % text, for_page(text, people)[1]
     for n, p in enumerate(people, 1):
         typed = re.search(r"\b%s\b" % re.escape(p["name"]), text, re.I)
         words += "Person %d (%s) likes: %s.%s%s\n" % (
@@ -519,9 +631,12 @@ def heroes(text):
 
 def look_at_cards(c, s, bench):
     """Whose taste matters here? The people the chore names, or everyone it is for."""
-    book, wrote = None, ""
+    book, wrote, quiet = None, "", remembered(c["text"])
+    c["quiet"] = bool(quiet)
     if c["slot"] == VISITOR:
         book = taste.EXAMPLE
+    elif quiet and quiet["who"]:                           # what they loved is for this page. No card is written for somebody who died
+        taste.at_rest(quiet.get("all", [quiet["who"]]))
     else:
         wrote = taste.learn(c["text"])                     # "She loves tigers" goes on her card first
     c["people"] = taste.people(c["text"], book)
@@ -543,6 +658,12 @@ def look_at_cards(c, s, bench):
                 room.bare(near["wish"], 60), near["who"], " (found by meaning, with Pinecone)" if answer["by"] == "meaning" else "")
     if wrote:
         note = "I learned something new. %s. %s" % (wrote, note)
+    odd, warn = taste.half_heard(c["text"])
+    if odd and warn and not c["quiet"]:
+        note += " You wrote about %s, and I am not sure what to do with it. Tell me like this: “%s is allergic to nuts”." % (room.joined(odd), (heroes(c["text"]) or ["Maya"])[0])
+    unsure = [s["what"] for s in taste.said(c["text"]) if s["unsure"]]
+    if unsure and not c["quiet"]:
+        note += " I was not sure whose taste %s is, so it is for this page, and on no card." % room.joined(["“%s”" % u for u in unsure[:3]])
     if c["missed"]:
         note += " I can look after %d people in one chore, so %s must wait for the next one." % (gifts.MOST, room.joined(c["missed"]))
     s["note"] = note.strip() or "No card fits this chore yet. Tell me what people like, and I remember it."
@@ -562,7 +683,8 @@ def make_list(c, s, bench):
     c["steps"] += [{"k": "sign", "what": "Put up the sign “%s”" % p["sign"], "state": "todo", "note": ""}]
     c["steps"] += [{"k": "deco", "what": "Add %s%s" % (i["idea"], ", for " + i["for"] if i["for"] else ""), "idea": i["idea"], "why": i["why"], "bold": i["bold"], "state": "todo", "note": "", "tries": 0}
                    for i in p["ideas"]]
-    owners = [] if re.search(QUIET, c["text"].lower()) else [p["name"] for p in c["people"] if not p.get("near")]
+    none = c.get("quiet") or any(s["no"] and re.search(r"\b(?:gift|present)s?\b", s["what"], re.I) for s in taste.said(c["text"]))
+    owners = [] if none else [p["name"] for p in c["people"] if not p.get("near")]
     if owners:
         c["steps"] += [{"k": "gifts", "what": "Wrap a gift for " + room.joined(owners), "state": "todo", "note": ""}]
     c["steps"] += [{"k": "look", "what": "Look at the whole page once more", "state": "todo", "note": ""},
@@ -685,25 +807,30 @@ def decorate(c, s, bench):
 def wrap_gifts(c, s, bench):
     """One gift for each person, from their own card. Then the boxes go on the page, and the page is checked like after
     any other step. The gifts stay wrapped even if the page has no room for the boxes."""
-    none = []
     if not c["gifts"]:
+        none, away = [], [s for s in taste.said(c["text"]) if s["no"]]
         stars, birthday = [n.lower() for n in heroes(c["text"])], bool(re.search(BIRTHDAY, c["text"].lower()))
         for p in [p for p in c["people"] if not p.get("near")]:
+            # "No balloons please" is true for the gifts too, not only for the page.
+            p = dict(p, avoid=p["avoid"] + [s["what"] for s in away if s["who"] in ("", p["name"]) and s["what"] not in p["avoid"]])
             cake = birthday and (p["name"].lower() in stars or p["who"].lower() in stars)
             for g in (gifts.pick(p, cake, c["choices"].get(p["name"])), gifts.pick(p, cake), gifts.pick(dict(p, likes=[]))):
                 if g and gifts.right_owner(g, p):          # a gift that does not fit is never wrapped: the next one is tried
-                    c["gifts"].append(gifts.wrap(g, c["slot"], c["id"]))
+                    c["gifts"].append(gifts.wrap(dict(g, avoid=p["avoid"], odd=taste.half_heard(c["text"])[0]), c["slot"], c["id"]))
                     break
             else:
                 none.append(p["name"])
+        c["without"] = none
     if not c["gifts"]:
-        s["note"] = "%s: no cake and no cookies, so I wrapped nothing." % room.joined(none)
+        s["note"] = "%s: no cake and no cookies, so I wrapped nothing." % room.joined(c["without"])
         return "done"
     set_up(c, bench)
     boxes = gifts.boxes(c["gifts"])
     put_on(boxes)
     seen = look(c)
     s["note"] = " ".join("%s gets %s." % (g["name"], g["what"]) for g in c["gifts"]) + " Each one was checked against its owner’s card."
+    if c.get("without"):
+        s["note"] += " Nothing for %s: no cake and no cookies there." % room.joined(c["without"])
     if seen["ok"]:
         c["decos"].append({"idea": "the gift boxes", "html": boxes, "by": "the house", "boxes": True})
     else:
@@ -891,6 +1018,8 @@ def report(c):
            "“%s” is ready%s, and a real browser checked every step." % (c["sign"], " with %d %s" % (n, "decoration" if n == 1 else "decorations") if n else "")]
     if c["gifts"]:
         say.append("I wrapped a gift for %s%s." % (room.joined([g["name"] for g in c["gifts"]]), ": send each person their own link" if c["slot"] == HOST else ""))
+        if c.get("without"):
+            say.append("There is nothing for %s: no cake and no cookies there." % room.joined(c["without"]))
     for s in c["steps"]:
         if s.get("tries") and s["state"] == "done":
             say.append("“%s” broke the page %s (%s), so I took the whole computer back in time and made it smaller."
@@ -920,7 +1049,7 @@ def view(slot):
     done = c["status"] == "done" and os.path.isfile(shelf(c["id"] + ".html"))
     return {"id": c["id"], "text": c["text"], "status": c["status"], "why": c["why"], "due": c["due"], "sign": c["sign"],
             "steps": [{"what": s["what"], "state": s["state"], "note": s["note"]} for s in c["steps"]],
-            "report": c.get("report", ""), "words": c.get("words") or ("%s! Here is a page made for you." % c["sign"].rstrip("!") if c["sign"] else ""),
+            "report": c.get("report", ""), "words": c.get("words") or (("%s. A quiet page, made with love." if c.get("quiet") else "%s! Here is a page made for you.") % c["sign"].rstrip("!") if c["sign"] else ""),
             "gifts": [{"name": g["name"], "what": g["what"], "url": "/gift/" + g["id"], "opened": gifts.opened(g["id"])} for g in c["gifts"]] if done else [],
             "page": "/chore/" + c["id"] if done else "", "rewind": rewind, "rewinds": len(c["rewinds"]),
             "finished": c.get("finished", 0), "stopping": c["status"] in LIVE and told_to_stop(c)}

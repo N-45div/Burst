@@ -48,6 +48,15 @@ A chore that is cut off goes on from its last ticked step, because the list is o
 
 **The gifts are on a screen.** Nothing is bought, and nothing is sent to anybody's house.
 
+**"Make it real" is a rehearsal of the next step.** Every gift has that button. Burst looks at the map of the person's own city, picks up to three real shops that could make it (small ones before chains), and writes what the host could say to them, with the foods to leave out ("Please, no nuts."). Anything on the card that it does not take for a food is shown to the host, not to the shop. And when the host wrote about a food in a way Burst did not understand, it says so, next to the words. The host picks a shop, sets a limit, and says yes. Then a **test** payment goes through. Every screen of it says "Test: nothing is ordered", because that is true: no real money can move, no shop is contacted, and no order exists. The host can copy the words and ask the shop themselves.
+
+- The agent proposes, a person decides. Burst never picks the limit and never says yes.
+- The amount is the host's limit, not a price. It is in the money of that city (rupees in Pune, pounds in Leeds). The map knows no prices, and it does not know what a shop sells today.
+- The test payment runs through Burst's own practice till. For shops in India the code can also use Razorpay’s test mode, through Fly's connector for custom APIs, so the key would stay with Fly. It first asks Razorpay something that only a test key is refused, and it works with no other key. **That path has only been tried with a pretend Razorpay, not yet with a real test key.**
+- The map gets a spot rounded to about 10 km and the kind of shop, never a name or an address. Razorpay would get an amount and a random number.
+- Shops come from OpenStreetMap, © OpenStreetMap contributors, through the free Overpass service of private.coffee, with overpass-api.de as a backup. The answers are kept for 30 days, so one city is asked for once.
+- A visitor on the public page can try it for the made-up people. Those shops are real too, and nothing a visitor chooses is kept.
+
 **Nobody peeks.** While Burst works on the host's chore, the public page shows a wrapped box instead of the live page. Only the host's screen sees it, until the host sends the link or opens a party on it.
 
 **On the public page** anybody can press one of three ready-made chores. They are about three made-up people, are always planned and built by the house, cost nothing, and never open the real guest book.
@@ -123,6 +132,7 @@ What it keeps: Burst keeps no recording, ever, and writes no words that were sai
 | `keeper/chore.py` | A chore: the to-do list, its steps on the Tree, going on after a cut, and the report |
 | `keeper/taste.py` | The taste cards: what each person likes, from the guest book and from the host's own words |
 | `keeper/gifts.py`, `keeper/pages/gift.html` | The gifts: the right cake, cookie or pet for each person, each with its own page |
+| `keeper/real.py`, `keeper/pages/real.js` | "Make it real": real shops from the map, the host's limit and yes, and a payment that is only a test |
 | `keeper/decorators.py` | Asks the AI for one decoration (the page only, never a shell), through the Ollama connector |
 | `keeper/housekit.py` | The house's party box: builds a wish with no AI, when the AI cannot be reached |
 | `keeper/check.py` | The check, in a real headless browser |
@@ -172,7 +182,8 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 - No real phone has played yet. All tests so far use pretend phones on the Keeper.
 - A burst clears the whole round. Going back only one step is not built yet. The last page that survived is kept as a page to look at.
 - The house's party box knows English words only, and the same wish always looks the same. The spoken "who you are" line knows English family words only; other words are said as typed.
-- When the house plans a chore, it reads English words by plain rules: who, which occasion, what they love. It says so when it has no picture for a word, and it turns down a chore that has nothing to do with a page. A person is known by their first name, so two different Bens share one card. "She" and "he" mean the person who was named last, which can be a wrong guess: the report says what was learned, and one tap takes it off the card.
+- When the house plans a chore, it reads English words by plain rules: who, which occasion, what they love. It says so when it has no picture for a word, and it turns down a chore that has nothing to do with a page. A person is known by their first name, so two different Bens share one card. An allergy that is written in an unusual way may not be understood: Burst then asks, but the host should always read the words before sending them to a shop. When it is not clear who "she" or "he" is, the wish goes on the page but on nobody's card, and the note says so.
+- "Make it real" is a test from end to end. The shops come from a map that people edit by hand, so a shop may be closed or gone, and Burst has not talked to any of them. Buying for real would need a street address and a phone number, and Burst promises never to ask for an address.
 - A gift is for whoever has its link, or joins the party under that first name. Burst does not check who that is.
 - The check looks at one screen size (1280 by 720).
 - The check looks at a page for about 4 seconds. A page that waits longer and then sends its own frame to another address is not caught. It can load nothing from there into the party's page: every viewer's browser is told to load the page's own files only. That limit was tried in Chromium, not in Safari or Firefox.

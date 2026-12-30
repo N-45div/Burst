@@ -155,7 +155,7 @@ def forget(keep=lambda gift: False):
     for f in os.listdir(place()) if os.path.isdir(place()) else []:
         gift = load(f[:-5]) if f.endswith(".json") else None
         if f.endswith(".json") and not (gift and keep(gift)):
-            for end in (".json", ".open"):
+            for end in (".json", ".open", ".real"):
                 try:
                     os.remove(place(f[:-5] + end))
                 except OSError:

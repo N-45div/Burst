@@ -47,7 +47,7 @@ PICTURES = {
     # party things
     "balloon": "\U0001F388", "confetti": "\U0001F38A", "party": "\U0001F389", "popper": "\U0001F389", "gift": "\U0001F381",
     "present": "\U0001F381", "cake": "\U0001F382", "cupcake": "\U0001F9C1", "candle": "\U0001F56F\uFE0F",
-    "firework": "\U0001F386", "sparkler": "\U0001F387", "disco": "\U0001FAA9", "mirrorball": "\U0001FAA9",
+    "firework": "\U0001F386", "diyas": "\U0001FA94", "sparkler": "\U0001F387", "disco": "\U0001FAA9", "mirrorball": "\U0001FAA9",
     "crown": "\U0001F451", "ribbon": "\U0001F380", "bow": "\U0001F380", "medal": "\U0001F3C5", "trophy": "\U0001F3C6",
     "lantern": "\U0001F3EE", "pinata": "\U0001FA85", "bell": "\U0001F514", "music": "\U0001F3B5", "song": "\U0001F3B5",
     "note": "\U0001F3B5", "band": "\U0001F941", "drum": "\U0001F941", "guitar": "\U0001F3B8", "trumpet": "\U0001F3BA",

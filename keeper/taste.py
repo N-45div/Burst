@@ -6,6 +6,7 @@ A chore for Maya uses Maya's card. A chore for everyone puts up something for ea
 Nothing here is guessed. A card is filled from two places only:
   - what the person really brought to a party, and whether it broke the page (the guest book);
   - what the host said: "She loves tigers", "Ben hates clowns".
+When it is not clear who "she" is, nothing goes on any card: the page still gets the tigers, and Burst says it was not sure.
 The cards are part of the guest book, so "Forget everyone" wipes them too, and they are the host's alone.
 A visitor on the public page meets three made-up people instead.
 """
@@ -20,19 +21,27 @@ TOLD = 12            # things kept that the host said about one person
 THING_CHARS = 40
 
 FAMILY = set("""mum mom mama mummy mommy dad daddy papa grandma grandpa granny grandad granddad nana nani nanu dadi dada
-amma appa ammamma thatha auntie aunty aunt uncle sister brother son daughter mother father""".split())
+amma appa ammamma thatha auntie aunty aunt uncle sister brother son daughter mother father wife husband grandmother grandfather""".split())
 # What a guest may say they are, and be found by. "Friend" is not here: "my friend Maya" is Maya, not every friend in the book.
-RELATIONS = FAMILY | set("granddaughter grandson cousin niece nephew wife husband grandmother grandfather".split())
+RELATIONS = FAMILY | set("granddaughter grandson cousin niece nephew".split())
 NOT_NAMES = set("""get make give put set the a an my our your his her their its new year years eve happy merry please can could would
 welcome thank party page sign ready for and with she he they we i you it on in at to of from this that tomorrow today tonight
 monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october
 november december thanksgiving halloween easter hanukkah pongal onam lohri ramadan valentine valentines christmas xmas diwali deepavali eid holi birthday baby home house best add bring let who what here there
 navratri dussehra janmashtami raksha rakhi ganesh chaturthi ugadi baisakhi independence republic back law nobody someone somebody anyone people
 everyone everybody friend friends kid kids child children guest guests family neighbour neighbours neighbor neighbors both all
-avoid skip nothing decorate invite celebrate surprise also but no not only just some""".split())
+avoid skip nothing decorate invite celebrate surprise also but no not only just some
+arrange plan organise organize prepare design build create start help remember wish see do throw host send show write draw print share check
+finish keep use have order buy find our dear congratulations congrats thanks goodbye farewell good well great today's when if then because so as after before
+memorial memory loving condolences dr mr mrs ms miss prof sir shri smt
+remembering celebrating planning throwing organising organizing making getting having hosting exam exams results school college office team india alzheimer parkinson covid""".split())
+TITLES = set("dr mr mrs ms miss prof sir shri smt".split())
+HE = set("dad daddy papa grandpa grandad granddad nanu dada appa thatha uncle brother son father grandson nephew husband grandfather".split())
+SHE = set("mum mom mama mummy mommy grandma granny nani dadi amma ammamma auntie aunty aunt sister daughter mother granddaughter niece wife grandmother".split())
 # Names that are everyday words too. Will and Hope are guests; "it will be fun, I hope" is not about them.
 EVERYDAY = set("will may hope joy grace faith mark art bill june summer dawn star bear sky pat rob".split())
-LIKE, HATE = r"loved?s?|liked?s?|adores?d?|enjoy(?:s|ed)?", r"hate[sd]?|dislike[sd]?|scared of|afraid of|allergic to"
+LIKE = r"loved?s?|liked?s?|adores?d?|enjoy(?:s|ed)?|(?:an?\s+)?(?:big\s+|huge\s+|great\s+)?fan of"
+HATE = r"hate[sd]?|dislike[sd]?|detest(?:s|ed)?|loathe[sd]?|can(?:no|['’]?)t\s+(?:stand|bear)|(?:scared|afraid|terrified|frightened) of|allergic to|(?:an?\s+)?phobia of"
 AWAY = r"avoid|skip|no more|leave out"
 ASK = r"wants?|needs?|add|include|put(?: up)?|use|have|full of|with|lots of|bring"
 VERB = "%s|%s|%s|%s" % (LIKE, HATE, AWAY, ASK)
@@ -41,7 +50,12 @@ VERB = "%s|%s|%s|%s" % (LIKE, HATE, AWAY, ASK)
 STEP = r"(?:(?!and\b)[\w’'-]+\s+)"
 CLAUSE = re.compile(r"[.!?;\n]|,?\s+but\s+|(?:,|,?\s+(?:and|while)\b)\s*(?=%s{0,4}(?:%s|%s|wants?|needs?)\b|%s{0,2}(?:is|are|will)\s"
                     r"|(?:add|put|bring|make|keep|let|get|use|avoid|skip|no|without)\b)" % (STEP, LIKE, HATE, STEP), re.I)
-TURNS = r"n['’]t$|^(?:not|never|nothing|nobody|no-one|cannot)$"          # these words turn the meaning round
+# Food with no picture of its own still has to stay away: "No nuts please". real.py uses the same list for the words to the baker.
+FOODS = r"\b(?:pea|hazel|wal|coco)?nuts?\b|almond|pistachio|cashew|pecan|macadamia|sesame|\beggs?\b|eggless|\bmilk\b|dairy|lactose|cheese|paneer|\bghee\b|khoya|mawa|\bcurd|yogh?urt|butter(?!f)" \
+        r"|\bcream|gluten|wheat|flour|maida|\bcorn\b|\boats?\b|barley|\brye\b|yeast|sugar|jaggery|honey|caramel|chocolate|cocoa|marzipan|\bsoya?\b|coconut|fruit|berr(?:y|ies)|raisin|cherr(?:y|ies)|\bdates\b" \
+        r"|\bfigs?\b|lemon|\blimes?\b|citrus|orange|mango|banana|apple|peach|apricot|\bplums?\b|kiwi|grape|melon|papaya|avocado|cinnamon|cardamom|saffron|vanilla|ginger|mustard|spic[ey]|coffee|caffeine|alcohol" \
+        r"|\brum\b|\bwine\b|gelatin|\bbeef\b|\bpork\b|\bmeat\b|colou?ring|\bdyes?\b|preservative"
+TURNS = r"n['’]t$|^(?:dont|doesnt|didnt|isnt|arent|wasnt|wont|wouldnt|not|never|nothing|nobody|no-one|cannot)$"          # these words turn the meaning round
 EVERYONE = re.compile(r"\b(?:everyone|everybody|each of (?:us|them)|all of (?:us|them)|(?:whole|the|my|our) family|(?:my|our|the) (?:friends|guests|kids|gang))\b", re.I)
 
 # Three made-up people, for a visitor's chore. The same shape as the real book, read by the same code.
@@ -62,29 +76,112 @@ EXAMPLE = {
 # ---- reading the host's words --------------------------------------------
 
 def is_name(word):
-    return word.lower() in FAMILY or (word[:1].isupper() and word.isalpha() and word.lower() not in NOT_NAMES)
+    return word.lower() in FAMILY or (word[:1].isupper() and re.sub(r"['’-]", "", word).isalpha() and word.lower() not in NOT_NAMES)
 
 
 def proper(word):
     return word[:1].upper() + word[1:]
 
 
+WORD = r"(?:[DO]['’](?=[A-Z])|Ma['’](?=am\b))?[^\W\d_][\w-]*"
+THEIRS = re.compile(r"(?:(?<!\bit)(?<!\bthat)(?<!\btoday)(?<!\btomorrow)['’]s|\b(?:her|his|their|your|whose))\s+$", re.I)              # "Ben's mum", "her brother": not the host's own
+
+
+AFTER = {"uncle", "aunty", "auntie", "aunt"}                                      # "Rajesh uncle" is Rajesh
+
+
+def ending(text, hurry=False):
+    """The person, or the two, whose names end this text: "for Sai Kiran" -> [("Sai", "Sai Kiran")], "Mum and Dad" -> two.
+    The first is what they are called by at a party (the first word), the second goes on a sign. hurry: "maya" is a name too."""
+    run, at = [], len(text)
+    for m in reversed(list(re.finditer(WORD, text))):
+        w = m.group(0)
+        ok = is_name(w) or (hurry and not run and w.isalpha() and w.lower() not in NOT_NAMES)
+        if text[m.end():at].strip() or len(run) == 3 or not ok or (run and (w.lower() in FAMILY or run[0].lower() in FAMILY - AFTER)):
+            break
+        run, at = [w] + run, m.start()
+    if not run or (run[0].lower() in FAMILY and THEIRS.search(text[:at])):
+        return []
+    title = re.search(r"\b(\w+)\.?\s+$", text[:at])
+    full = " ".join(([proper(title.group(1))] if title and title.group(1).lower() in TITLES else []) + [proper(w) for w in run])
+    pair = re.search(r"\s+(?:and|&)\s+$", text[:at])
+    return (ending(text[:pair.start()])[-1:] if pair else []) + [(proper(run[0]), full)]
+
+
+def starting(text):
+    """The person, or the two, whose names start this text: "my son Vivaan turns 5", "to Mum and Dad"."""
+    text = re.sub(r"^\s*(?:(?:my|our|dear|to|back|home|baby|little|girl|boy)\s+)*", "", text, flags=re.I)
+    m = re.match(r"(?i:friend|%s)(?:\s+(?=(%s))|,\s+(?=(%s)\s*(?:[,.!]|$)))" % ("|".join(sorted(RELATIONS)), WORD, WORD), text)
+    if m and (m.group(1) or m.group(2))[0].isupper() and is_name(m.group(1) or m.group(2)):                    # "my mum Asha" is Asha, "Grandma Home" is Grandma
+        text = text[m.end():]
+    m = re.match(r"(?:(?:%s)\.?\s+)?((?:%s)(?:\s+(?=(?-i:[^\W\d_a-z]))%s){0,2})" % ("|".join(TITLES), WORD, WORD), text, re.I)
+    if not m:
+        return []
+    words = m.group(1).split()
+    while words and not is_name(words[-1]):
+        words.pop()
+    if not words or not all(is_name(w) for w in words):
+        return []
+    end = text.index(words[-1], m.start(1) + len(" ".join(words[:-1]))) + len(words[-1])
+    if re.match(r"['’]s\s+(?:%s|day|puja|bandhan)\b" % "|".join(sorted(RELATIONS)), text[end:], re.I):              # "for Ben's mum" is not for Ben
+        return []
+    more = re.match(r"\s+(?:and|&)\s+", text[end:])
+    first = ending(text[:end])
+    return first + (starting(text[end + more.end():])[:1] if more and first else [])
+
+
+def called(text):
+    """Who a chore is about: "Maya's birthday", "for my son Vivaan", "Happy birthday Sai Kiran!", "Mum and Dad's anniversary"."""
+    day = r"['’]s\s+(?:\d+\w*\s+)?(?:birthday|b-?day|party|wedding|page|graduation|anniversary|baby|new|big)\b|\s+(?:turns|is turning|will be|is)\s+\d"
+    for m in re.finditer(day, text, re.I):
+        who = ending(text[:m.start()], hurry=m.group(0)[0] in "'’")
+        if who:
+            return who
+    for lead in (r"\b(?:happy\s+(?:birthday|anniversary)|(?:birthday|anniversary|wedding)\s+of|get\s+well\s+soon|(?:miss|missing)\s+you|congratulations|congrats|well done|good luck|goodbye|farewell|welcome(?:\s+(?:home|back))?|thanks?(?:\s+you)?)\b\s*[,!:]?\s+",
+                 r"['’]s\b", r"\b(?:for|surprise)\s+", r"\b[Mm]y\s+(?=(?:friend|%s)\s+[^\W\d_a-z])" % "|".join(sorted(RELATIONS))):
+        for m in re.finditer(lead, text, re.I if "Mm" not in lead else 0):
+            if m.group(0)[0] in "'’":
+                who = [] if re.match(r"\s+(?:%s|day|puja|bandhan)\b" % "|".join(sorted(RELATIONS)), text[m.end():], re.I) else ending(text[:m.start()])
+            else:
+                who = starting(text[m.end():])
+            if who:
+                return who
+    return []
+
+
 def name_in(text):
-    """Who a chore is about: "Maya's birthday", "for Maya", "Welcome Grandma home", "Mum and Dad's anniversary"."""
-    for m in re.finditer(r"\b([\w-]+)\s+(?:and|&)\s+([\w-]+)['’]s\b", text):
-        if is_name(m.group(1)) and is_name(m.group(2)):
-            return "%s and %s" % (proper(m.group(1)), proper(m.group(2)))
-    skip = r"(?!\s+(?:%s|day|puja|bandhan)\b)" % "|".join(sorted(RELATIONS))           # "Ben's mum" is not Ben, nor the host's own mum
-    for m in re.finditer(r"([\w-]+)['’]s\s+(?:\d+\w*\s+)?(?:birthday|b-?day|party|wedding|page|graduation|anniversary|baby|new|big)\b", text, re.I):
-        if m.group(1).isalpha() and m.group(1).lower() not in NOT_NAMES:        # "maya's birthday", typed in a hurry, is still Maya's
-            return proper(m.group(1))
-    for pattern in (r"([\w-]+)['’]s\b" + skip,
-                    r"\b(?:for|welcome|thank|surprise)\s+(?:back\s+)?(?:(?:my|our)\s+)?(?:%s\s+(?=(?-i:[A-Z])))?([\w-]+)\b(?!['’]s)" % "(?:friend|cousin|sister|brother|uncle|aunt|auntie|aunty|niece|nephew)" + skip):
-        for m in re.finditer(pattern, text, re.I):
-            if is_name(m.group(1)):
-                return proper(m.group(1))
-    m = re.search(r"\b[Mm]y\s+(?:friend|%s)\s+([A-Z][\w-]+)" % "|".join(sorted(RELATIONS)), text)         # "My cousin Arjun passed his exam!"
-    return m.group(1) if m and is_name(m.group(1)) else ""
+    """The same, as they are called: "Maya", "Mum and Dad", or ""."""
+    return " and ".join(dict.fromkeys(short for short, _ in called(text)[:2]))
+
+
+def mentions(text):
+    """Everybody these words name, in order: (name, "she", "he" or ""). "Ben's mum" is somebody, but not a name: ("", "she")."""
+    out, gender, seen = [], "", -1
+    for m in re.finditer(WORD, text):
+        w, low, rest = m.group(0), m.group(0).lower(), text[m.end():]
+        if low in AFTER and seen >= 0 and not text[seen:m.start()].strip():
+            out = [o for o in out if o[0] != name] + [(name, "he" if low in HE else "she")]
+            continue
+        if low in RELATIONS:
+            in_law = re.match(r"[\s-]+in[\s-]+law\b", rest)
+            gender = "she" if low in SHE else "he" if low in HE else ""
+            if not re.match(r"\s+[^\W\d_a-z]", rest) or not is_name(re.match(r"\s+(%s)" % WORD, rest).group(1)):
+                out.append(("" if in_law or THEIRS.search(text[:m.start()]) or low not in FAMILY else proper(w), gender))
+                gender = ""
+            continue
+        acts = re.match(r"\s*(?:['’]s\b|,|(?:is|are|was|will|has|had|got|gets|comes?|turns|turned|passed|finished|won|moved|started|lost|died|and|can|does|really|also|wants?|needs?|%s|%s)\b|&)" % (LIKE, HATE), rest, re.I)
+        unclear = re.search(r"(?:^|[.!?;\n])\s*$", text[:m.start()]) or low in EVERYDAY or housekit.read(w)[0]       # "Balloons for all", "Rose is coming"
+        if w[:1].isupper() and is_name(w) and (acts or gender or not unclear) and not (seen >= 0 and not text[seen:m.start()].strip()):
+            out.append((w, gender))
+        seen, gender, name = m.end() if is_name(w) else -1, "", w
+    return out
+
+
+def on_a_sign(text):
+    """Their names as a sign may say them, the fullest first: "Priya Rao and Rahul", "Priya Rao & Rahul", "Priya and Rahul", ..."""
+    two = called(text)[:2]
+    names = [" and ".join(dict.fromkeys(n[i] for n in two)) for i in (1, 0)]
+    return list(dict.fromkeys(x for n in names for x in (n, n.replace(" and ", " & ")) if x))
 
 
 def tidy_thing(words):
@@ -98,71 +195,162 @@ def tidy_thing(words):
     return thing[:THING_CHARS + 10].strip(" ,:\"'“”")
 
 
+# The same thing in other words, before anything is read.
+SAME_AS = [(r"[\"“][^\"“”]*[\"”]|\bplease\b", " "),                                      # words in quotes are for the sign
+           (r"\b(she|he)['’]?s\s+(?=allergic|scared|afraid|terrified|frightened|an?\b|not\b|got\b)", r"\1 is "), (r"\bis got\b", "has"),
+           (r"\bneither\s+([\w’'-]+)\s+nor\s+([\w’'-]+)\s+(?:likes?|loves?|enjoys?|wants?)\b", r"\1 and \2 hate"),
+           (r"\b(?:neither|none) of (?:(?:the|my|our) )?\w+\s+(?:likes?|loves?|enjoys?|wants?)\b", "nobody likes"),
+           (r"\b(?:(?:is|are)\s+not|(?:is|are)n['’]?t)\s+(?:(?:really|so|very|too|that)\s+)*(?:fond of|into|keen on)\b", "hates"),
+           (r"\bcan(?:no|['’]?)t\s+(?:get|eat|have)\s+enough(?:\s+of)?\b", "loves"), (r"\b(?:has|have)\s+(?:an?\s+)?(?:\w+\s+)?(?:fear|phobia) of\b|\bcan(?:no|['’]?)t\s+(?:eat|drink|have|touch|tolerate|digest|stomach)\b", "is allergic to"),
+           (r"\b(no|without|avoid|skip|(?:scared|afraid) of|hates?|(?:do|does)(?:n['’]?t| not) (?:like|want))\s+(?:(?:loud|noisy|any)\s+)*(?:fire ?)?crackers?\b", r"\1 fireworks"),
+           (r"\b(?:minus|ditch|stay away from|no need (?:for|of))\b", "avoid"), (r"\ballerg(?:y|ies)\s*:", "allergic to"),
+           (r"\b(?:has|have)\s+(?:an?\s+)?(?:[\w-]+\s+){0,2}allerg(?:y|ies)\s+to\b", "is allergic to"),
+           (r"\b(?:has|have)\s+(?:an?\s+)?(?:(?:very|severe|serious|bad|strong)\s+)*(?!(?:no|an?|any|some|her|his|very|severe|serious|bad|strong)\b)([\w-]+(?:\s[\w-]+)?)\s+allerg(?:y|ies)\b", r"is allergic to \1"),
+           (r"(?:^|(?<=[.!?;,:\n]))\s*(?!(?:no|any|her|his|the|an?)\b)([\w-]+)\s+allergy\b", r" no \1"), (r"\b(\w+)[- ]intolerant\b", r"allergic to \1"),
+           (r"\b(?:does|do)(?:n['’]?t|\s+not)\s+(?:eat|drink)\b(?!\s+(?:much|a lot|enough|well)\b)|\bnever\s+(?:eats?|drinks?)\b", "is allergic to"),
+           (r",?\s*\b(?:and|with)\s+an?\s+([\w-]+)\s+allergy\b", r". No \1"), *[(r"\b(?:an?\s+)?(egg|nut|peanut|gluten|wheat|dairy|milk|lactose|soya?|sugar|alcohol|caffeine)[ -]?(?:less|free)\b([^.!?;\n]*)", r"\2. No \1")] * 3,       # "dairy-free and nut-free"
+           (r"\bkeep\s+([^.!?;,]{2,30}?)\s+away\b(?:\s+from\s+\w+)?", r"no \1"), (r"\s*,?\s*\b(?:except(?:\s+for)?|(?:any|every)thing but)\s+", ". No "),
+           (r"\b(?:don['’]?t|do not)\s+forget\b", "add"), (r"\bcan['’]?t\s+wait\s+(?:for|to\s+see)\b", "wants"), (r"\bnot\s+(?:only|just)\b", " ")]
+
+
 def said(text):
     """Everything the words say about taste, in order: {what, who, no, like}.
 
-    who: whose taste it is, or "" when nobody is named ("we want fireworks").
+    who: whose taste it is, or "" when nobody is named ("we want fireworks"), or when it is not clear who "she" is (unsure).
     no: something to keep away. asked: it was really asked for, so the report says when it could not be made. like: it is somebody's taste (kept on their card), not only a wish for this page.
     """
-    out, hero, last = [], name_in(text), ""
-    about = hero                                                         # who "she", "he" or "they" is
-    with_them = ""                                                       # "Ben" in "Ben and Rose love tea"
+    out, hero, last, about, it = [], name_in(text), "", "", ""             # about: who the last taste was about. it: the last thing named
+    bound, before_now, with_them, liked = {}, "", [], None                 # who "she" and "he" are, once that was clear
 
-    def note(what, who, no, like, short, asked):
+    def note(what, who, no, like, short, asked, unsure=False):
         who = who if like else ""
+        for o in out:
+            if no and not o["no"] and (o["who"], o["what"].lower()) == (who, what.lower()):
+                o.update(no=True, like=like)                                # "loves strawberries but is allergic to them": the no counts
         if re.search(r"[^\W\d_]{2}", what) and (who, what.lower()) not in [(o["who"], o["what"].lower()) for o in out]:
-            out.append({"what": what, "who": who, "no": no, "like": like, "short": short, "asked": asked})
+            out.append({"what": what, "who": who, "no": no, "like": like, "short": short, "asked": asked, "unsure": unsure})
 
-    text = re.sub(r"[\"“][^\"“”]*[\"”]|\bplease\b", " ", text, flags=re.I)        # words in quotes are for the sign
-    for clause in CLAUSE.split(text):
-        if hero and re.search(r"\b%s\b" % re.escape(hero), clause, re.I):
-            about = hero
-        if is_name(clause.strip()):
-            with_them = proper(clause.strip())
+    def meant(word):
+        """(who "she", "he", "they" or "who" is, is that sure)"""
+        people = mentions(before_now)
+        if word == "who":
+            return (people[-1][0], bool(people[-1][0])) if people else (hero, bool(hero))
+        if word == "they":
+            return (hero, True) if " and " in hero or (hero and len(set(people)) < 2) else ("", False)
+        if word in bound:
+            return bound[word], True
+        others = [n for w, n in bound.items() if w != word]
+        could = {n: g for n, g in people if n not in others and g in ("", word)}
+        for n in hero.split(" and "):
+            if n and n not in could and n not in others and n not in dict(people):
+                could[n] = ""
+        if len(could) == 1 and "" not in could:
+            bound[word] = next(iter(could))
+            return bound[word], True
+        return "", False
+
+    text = re.sub(r"\s{2,}", lambda m: "\n" if "\n" in m.group(0) else " ", text)
+    for pattern, better in SAME_AS:
+        text = re.sub(pattern, better, text, flags=re.I)
+    for sentence in re.findall(r"[^.!?;\n]+[.!?;\n]*", text):
+        if "?" in sentence and re.match(r"\s*(?:(?:does|did|do|is|are|was|were|has|have|should)(?:n['’]?t)?|why|who|what|how|which)\s", sentence, re.I):
+            before_now += sentence                                         # "Does Ben like clowns?" says nothing about Ben
             continue
-        too, with_them = with_them, ""
-        m = re.search(r"\b(%s)\b(.*)" % VERB, clause, re.I | re.S)
-        come = re.match(r"\s*(?:my\s+|our\s+)?([\w-]+)\s+(?:is|will|comes|has|turns)\b", clause)        # "Ben is coming too. He hates cats."
-        if come and is_name(come.group(1)):
-            about = proper(come.group(1))
-        bare = re.search(r"\b(?:no|without)\s+(.*)", clause, re.I | re.S)
-        if bare and (not m or bare.start() < m.start()) and not re.match("no more", bare.group(0), re.I):     # "No balloons please." "a party for Ben, no balloons"
-            for part in re.split(r",|&|\band\b|\bor\b", bare.group(1), flags=re.I):
-                away = not re.match(r"\s*(?:just|only)\b", part, re.I)
-                words = [w for w in part.split() if w.lower() not in ("no", "just", "only")]
-                thing = " ".join(tidy_thing(words).split()[:3])
-                if housekit.read(thing)[0]:
-                    note(thing, "", away, False, True, True)
-            last = ""
-            continue
-        if not m:
-            last = ""
-            continue
-        verb, before = m.group(1).lower(), re.findall(r"[\w’'-]+", clause[:m.start()])
-        no = bool(re.fullmatch("%s|%s" % (HATE, AWAY), verb))
-        while before and (before[-1].lower() in ("really", "also", "just", "still", "both", "is", "are", "was", "so", "does", "do", "did", "always",
-                                                 "absolutely") or re.search(TURNS, before[-1].lower())):
-            if re.search(TURNS, before[-1].lower()):
-                no = not no
-            before = before[:-1]
-        subject = before[-1] if before else ""
-        low = subject.lower()
-        who = proper(subject) if is_name(subject) else about if low in ("she", "he", "they", "who") else last if not subject else ""
-        last = who
-        like = bool(re.fullmatch("%s|%s" % (LIKE, HATE), verb))
-        if like and who:
-            about = who
-        for part in re.split(r",|&|\band\b|\bor\b|\bplus\b|\bwith\b", m.group(2), flags=re.I):
-            words = part.split()
-            away = no
-            if words and words[0].lower() in ("no", "not", "without"):
-                away, words = True, words[1:]
-            thing = tidy_thing(words)
-            if re.search(r"\b(?:is|are|will|%s|%s)\b" % (LIKE, HATE), thing, re.I):
-                continue                                   # still a whole sentence: nobody likes "Ben is coming"
-            for w in ([too] if too and is_name(subject) else []) + (who.split(" and ") if who else [""]):
-                note(thing, w, away, like, len(words) <= 3, like or bool(re.fullmatch("wants?|needs?|add|bring|include|%s" % AWAY, verb)))
+        rest = sentence.rstrip(".!?;\n ")
+        for clause in CLAUSE.split(rest):
+            seen = before_now
+            read = len(out)
+            names = [n.strip() for n in clause.split(",")]
+            if all(is_name(n) for n in names):
+                with_them += [proper(n) for n in names]                    # "Isha, Tara" in "Isha, Tara and Om hate clowns"
+                before_now += " " + clause + ","
+                continue
+            too, with_them = with_them, []
+            m = re.search(r"\b(%s)(?!\w)(.*)" % VERB, clause, re.I | re.S)
+            bare = re.search(r"\b(?:no|without)\s+(.*)", clause, re.I | re.S)
+            nor = re.match(r"\s*not\s+(.*)", clause, re.I | re.S)
+            if nor and liked is not None:                                   # "loves dogs but not balloons"
+                for part in re.split(r",|&|\band\b|\bor\b", nor.group(1), flags=re.I):
+                    note(tidy_thing(part.split()), about, liked, True, len(part.split()) <= 3, True)
+            elif bare and (not m or bare.start() < m.start()) and not re.match("no more", bare.group(0), re.I):     # "No balloons please." "a party for Ben, no balloons"
+                for part in re.split(r",|&|\band\b|\bor\b|\bno\b", bare.group(1), flags=re.I):
+                    away = not re.match(r"\s*(?:just|only)\b", part, re.I)
+                    words = [w for w in part.split() if w.lower() not in ("no", "just", "only")]
+                    thing = " ".join(tidy_thing(words).split()[:3])
+                    if re.search(FOODS, thing, re.I):
+                        thing = re.split(r"\s+(?:in|on|inside|at|because|as|she|he|they)\b", thing)[0].lower()
+                    if housekit.read(thing)[0] or away and re.search(FOODS, thing, re.I):
+                        note(thing, "", away, False, True, True)
+                last = ""
+            elif not m:
+                last = ""
+            else:
+                verb, before = m.group(1).lower(), clause[:m.start()]
+                no, used, unsure = bool(re.fullmatch("%s|%s" % (HATE, AWAY), verb)), bool(re.search(r"\bused\s+to\s*$", before, re.I)), False
+                while True:
+                    w = re.search(r"([\w’'-]+)[\s,]*$", before)
+                    if not w or not (re.search(TURNS, w.group(1).lower()) or w.group(1).lower() in
+                                     ("really", "also", "just", "still", "both", "is", "are", "was", "so", "does", "do", "did", "always", "absolutely", "now", "to", "used", "very", "has", "severely", "highly", "seriously", "extremely", "badly")):
+                        break
+                    no, before = no != bool(re.search(TURNS, w.group(1).lower())), before[:w.start()]
+                low = w.group(1).lower() if w else ""
+                if low in ("she", "he", "they", "who"):
+                    before_now = seen + " " + before
+                    who, sure = meant(low)
+                    unsure = not sure
+                elif low:
+                    who = " and ".join(short for short, _ in ending(before.rstrip(" ,"))[-1:])
+                else:
+                    who = last
+                last = who
+                like = bool(re.fullmatch("%s|%s" % (LIKE, HATE), verb))
+                if like:
+                    about, liked = who, not no
+                for part in re.split(r",|&|\band\b|\bor\b|\bplus\b|\bwith\b", m.group(2), flags=re.I):
+                    words = part.split()
+                    away = no
+                    if words and words[0].lower() in ("no", "not", "without"):
+                        away, words = True, words[1:]
+                    if words and words[0].lower() in ("them", "it", "those") and len(words) <= 2:
+                        words = it.split()                                 # "used to love clowns but now hates them"
+                    elif words and words[0].lower() in ("they", "he", "she", "it", "which", "that", "because", "as", "since", "so", "i", "we"):
+                        break                                              # "hates balloons, they scare him"
+                    thing = tidy_thing(words)
+                    if re.search(r"\b(?:is|are|will|%s|%s)\b" % (LIKE, HATE), thing, re.I):
+                        continue                                           # still a whole sentence: nobody likes "Ben is coming"
+                    it = thing or it
+                    for one in ([] if used else (too if who and low not in ("she", "he", "they", "who") else []) + (who.split(" and ") if who else [""])):
+                        note(thing, one, away, like, len(words) <= 3, like or bool(re.fullmatch("wants?|needs?|add|bring|include|%s" % AWAY, verb)), unsure)
+            # "Balloons are not welcome", "clowns scare her"
+            m = re.search(r"(%s)\s+(?:(?:(?:is|are)(?:n['’]?t|\s+not)|not)\s+(?:welcome|allowed|ok|okay|wanted|good|a\s+good|safe|nice)|(?:is|are)\s+(?:very\s+|so\s+)?(?:banned|dangerous|deadly|poison|bad\s+for)|makes?\s+(?:her|him|them)\s+(?:very\s+|really\s+)?(?:cry|sick|ill|unwell|scared|nervous|sneeze)|(?:really\s+)?(?:scares?|upsets?|frightens?|terrif(?:y|ies)|bothers?))\b" % WORD, clause, re.I)
+            if m and len(out) == read and (housekit.read(m.group(1))[0] or re.search(FOODS, m.group(1), re.I)):
+                note(m.group(1).lower(), "", True, False, True, True)
+            before_now = seen + " " + clause + ","
     return out
+
+
+DIET = r"\bveg(?:an|etarian)s?\b|\bjain\b|\bhalal\b|\bkosher\b|\bdiabet\w*|\bcoeliac|\bceliac|\ballerg\w*|\w*intoleran\w*|\brash\b"
+CAREFUL = r"\b(?:allerg|intoler|careful|avoid|danger|sick|ill\b|dies?\b|dying|hospital|rash|react|poison|hurt|unless|no\b|not\b|never\b|without|cannot)|n['’]?t\b"
+
+
+def half_heard(text):
+    """(the foods in these words that were read neither as a like nor as a "no", True when they sound like a warning).
+
+    People say "she is allergic" in a thousand ways, and no list of rules knows them all. So what was not understood is
+    never dropped in silence: the report asks, and the words for a baker say what is missing."""
+    heard = said(text)
+    known = " ".join(s["what"].lower() for s in heard)
+    out, warn, kept_out = [], False, any(s["no"] and re.search(FOODS, s["what"], re.I) for s in heard)
+    names = [n.lower() for n in name_in(text).split(" and ")]
+    for part in re.split(r"[.!?;\n]", re.sub(r"[\"“][^\"“”]*[\"”]", " ", text)):
+        clear = kept_out or any(s["no"] and s["what"].lower() in part.lower() for s in heard)        # "allergic to flowers" was understood
+        for m in re.finditer(r"[^\W\d_][\w-]*", part):
+            w = m.group(0).lower()
+            if re.search(DIET, w) and not (clear and re.match("allerg|.*intoler|rash", w)) and not re.search(r"\b(?:no|not|any|never|without)\b[^,]*$", part[:m.start()], re.I):
+                out, warn = out + [w], True
+            elif re.search(FOODS, w) and w not in names and re.sub(r"(?:[- ]?(?:free|less)|e?s)$", "", w) not in known:
+                out, warn = out + [w], warn or bool(re.search(CAREFUL, part, re.I))
+    return list(dict.fromkeys(out))[:6], warn
 
 
 # ---- the cards -------------------------------------------------------------
@@ -184,6 +372,15 @@ def learn(text):
             wrote.setdefault(g["name"], []).append(("no " if s["no"] else "") + s["what"][:THING_CHARS])
         guests.save(book)
     return "; ".join("%s: %s" % (n, ", ".join(w)) for n, w in wrote.items())
+
+
+def at_rest(names):
+    """A page was made in memory of them. Their card stays, but a party "for everyone" does not count them in any more."""
+    with guests.book_lock():
+        book = guests.load()
+        for g in filter(None, [find(n, book) for n in names]):
+            g["rest"] = True
+        guests.save(book)
 
 
 def unlearn(name, what):
@@ -234,7 +431,7 @@ def card(g):
             likes.append(x)
     played, broke = len(g["brought"]), sum(1 for b in g["brought"] if not b.get("held", True))
     style = "" if played < 2 else "big" if broke * 2 >= played else "gentle"
-    return {"name": g["name"], "who": g["who"], "city": g["city"], "likes": likes[:LIKES], "avoid": avoid, "style": style,
+    return {"name": g["name"], "who": g["who"], "city": g["city"], "rest": bool(g.get("rest")), "likes": likes[:LIKES], "avoid": avoid, "style": style,
             "plays": {"": "", "big": "goes big: broke the page %d of %d times" % (broke, played),
                       "gentle": "plays gently: broke the page %d of %d times" % (broke, played)}[style],
             "last": g["visits"][-1]["day"] if g["visits"] else ""}
@@ -259,13 +456,13 @@ def people(text, book=None):
                                               or re.search(r"\b(?:in|on|this|next|of|\d+)\s+$", text[:m.start()], re.I))):       # "in May", "Will you ..."
                     at.append(m.start())
         if c["who"].lower() in RELATIONS:
-            m = re.search(r"\b(?i:%s)s?\b(?!\s+[A-Z])" % re.escape(c["who"]), text)           # "my sister Maya" is Maya
-            if m:
-                at.append(m.start())
+            for m in re.finditer(r"\b(?i:%s)s?\b(?!\s+[A-Z])" % re.escape(c["who"]), text):       # "my sister Maya" is Maya, "Ben's mum" is Ben's
+                if not THEIRS.search(text[:m.start()]):
+                    at.append(m.start())
         if at:
             named.append((not (word in heroes or c["who"].lower() in heroes), min(at), c))             # the one it is all about comes first
     first = [c for _, _, c in sorted(named, key=lambda n: n[:2])]
-    return first + [c for c in every if c not in first] if EVERYONE.search(text) else first
+    return first + [c for c in every if c not in first and not c["rest"]] if EVERYONE.search(text) else first
 
 
 def in_words(c):

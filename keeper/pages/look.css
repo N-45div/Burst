@@ -84,8 +84,17 @@ input::placeholder,textarea::placeholder{color:#A9A6D0}
 .chip button{background:none;border:0;color:inherit;font-size:17px;padding:0 2px 0 8px;min-height:0;line-height:1;cursor:pointer}
 .gifts{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
 .gifts li{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--ground);border-radius:16px;padding:10px 14px} .gifts small{display:block;font-size:14px} .gifts em{color:var(--mint);font-style:normal;font-weight:800}
-.gifts .btn{flex:none;background:var(--sun);color:var(--ground);font-weight:800;text-decoration:none;border-radius:999px;padding:10px 16px} .gifts button{flex:none}
+.gifts li{flex-wrap:wrap} .gifts li>span{flex:1 1 120px} .gifts .btn{flex:none;background:var(--sun);color:var(--ground);font-weight:800;text-decoration:none;border-radius:999px;padding:10px 16px} .gifts button{flex:none}
 @media (prefers-reduced-motion:no-preference){.burstFace.busy{animation:bfBob .7s ease-in-out infinite alternate} .burstFace.oops{animation:bfShake .15s linear infinite} .burstFace.proud{animation:bfPop .6s ease-out}}
 @keyframes bfBob{to{transform:translateY(-6px) rotate(5deg)}} @keyframes bfShake{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}} @keyframes bfPop{40%{transform:scale(1.25) rotate(-8deg)}}
 #chores.after{display:flex;flex-direction:column} #chores.after #cPick,#chores.after #cErr{order:1;margin-top:14px} #chores.after>small{order:2}
 summary{cursor:pointer;font-weight:800;margin:12px 0 10px}
+/* "Make it real": a shop, a limit, a yes. It is a test, and it says so. */
+#real{border:3px solid var(--sun);width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);box-sizing:border-box;overflow:auto;color:var(--text);padding:20px} #real::backdrop{background:rgba(10,8,30,.8)}
+#real h2{margin:10px 0 6px;font-size:26px;outline:0} #real p{margin:8px 0} #real fieldset{border:0;margin:14px 0 0;padding:0;min-width:0} #real legend{font-weight:800;padding:0;margin-bottom:8px}
+.testTag{display:inline-block;background:var(--coral);color:var(--ground);font-size:14px;font-weight:800;padding:4px 12px;border-radius:999px}
+#real .pick{display:flex;gap:12px;align-items:flex-start;background:var(--ground);border:2px solid var(--line);border-radius:16px;padding:10px 14px;margin-bottom:8px;cursor:pointer} #real .pick:has(input:checked){border-color:var(--sun)}
+#real input[type=radio]{width:20px;height:20px;min-height:0;flex:none;margin:3px 0 0;padding:0;accent-color:var(--sun)} #real .pick span{min-width:0} #real .pick small{display:block;font-size:14px;font-weight:400}
+#real .limits{display:grid;grid-template-columns:repeat(3,1fr);gap:8px} #real .limits .pick{margin:0;padding:10px 6px;gap:8px;align-items:center;justify-content:center} #real .limits input{margin:0}
+#real blockquote{margin:6px 0 0;padding:12px 14px;border-left:4px solid var(--mint);background:var(--ground);border-radius:0 14px 14px 0}
+#real .acts{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 10px;align-items:center} #real .acts .btn{display:inline-flex;align-items:center;min-height:48px;padding:0 20px;border-radius:14px;background:var(--mint);color:var(--ground);font-weight:800;text-decoration:none}

@@ -140,6 +140,7 @@
 <script src="/sound.js"></script>
 <script src="/rewind.js"></script>
 <script src="/chore.js"></script>
+<script src="/real.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -210,7 +211,8 @@ $('choreNow').onclick = () => giveChore('now');
 $('choreMorning').onclick = () => giveChore('morning');
 function drawChore(c) {
   const mood = choreMood(c), say = {idle: 'Hi, I am Burst. Give me a chore', busy: 'I am on it. You can close this screen', oops: 'Oops, I broke it. Going back in time...', proud: 'Done! Anything else?'}[mood];
-  if ($('face').dataset.mood !== mood) { $('face').dataset.mood = mood; $('face').innerHTML = burstFace(mood); $('choreSay').textContent = say; }
+  if ($('face').dataset.mood !== mood) { $('face').dataset.mood = mood; $('face').innerHTML = burstFace(mood); }
+  $('choreSay').textContent = choreWaits(c) ? 'I start in the morning' : say;
   if (choreInto($('choreList'), c, true)) $('choreList').querySelectorAll('[data-gift]').forEach(b => { if (copied.has(b.dataset.gift)) b.textContent = 'Copied'; });
   $('choreForm').hidden = choreLive(c);
   $('choreYields').hidden = !choreLive(c) || choreWaits(c);
@@ -227,6 +229,7 @@ $('choreList').onclick = e => {
   const b = e.target.closest('button[data-gift]');
   if (b) copyOut(b, b.dataset.name + ', this is for you: ' + location.origin + b.dataset.gift);
 };
+realButtons($('choreList'), '/api/host/real', () => ({'X-Burst-Host': key}));
 // The taste cards, while no party is on: a party's screen hangs where the guests can read it.
 let tasteSeen = '';
 function drawTastes(cards) {
@@ -255,9 +258,9 @@ $('choreActs').onclick = async e => {
   b.disabled = true; b.textContent = what === 'stop' ? 'Stopping after this step...' : 'Putting the page up...';
   try {
     const r = await call(what === 'stop' ? '/api/host/chore/stop' : '/api/host/open', what === 'stop' ? true : {chore: id, tz: new Date().getTimezoneOffset()});
-    if (!r.ok) $('choreErr').textContent = r.data.error || 'That did not work. Try again.';
-  } catch (err) { /* the long request was cut: the next look shows what happened */ }
-  if (what !== 'stop') choreSeen = '';
+    $('choreErr').textContent = r.ok ? '' : r.data.error || 'That did not work. Try again.';
+  } catch (err) { if (what === 'stop') $('choreErr').textContent = 'The page lost its connection. Try again.'; }       // a cut request to open a party: the next look shows what happened
+  choreSeen = null;                  // the buttons are drawn again, from what the Keeper says now
   tick();
 };
 // The picture in the middle of the page. An empty sign with the tree is the plain Christmas page.
@@ -476,7 +479,7 @@ async function tick() {
   $('choreBox').hidden = !!v.open; $('away').textContent = v.away || ''; $('away').hidden = !v.away; drawChore(v.chore); drawTastes(v.open ? null : v.tastes || []);
   const mark = v.open ? '' : choreMark(v.chore);        // the live page is looked at again after each ticked step
   choreId = mark && choreLive(v.chore) ? v.chore.id : '';     // a chore's page is only shown to who knows its name: the host
-  if (mark !== choreOn && !choreBack(v.chore)) { if (choreOn && mark) lookAgain(); choreOn = mark; }
+  if (mark !== choreOn && !choreBack(v.chore)) { if (mark && (choreOn || choreId)) lookAgain(); choreOn = mark; }        // also when this screen was opened in the middle of a chore
   $('closed').hidden = !!v.open; $('opened').hidden = !v.open; $('playersBox').hidden = !v.open; $('roomButtons').hidden = !v.open;
   // The party's page comes off the Tree in the background. Look again in 20 s, unless a new room has opened by then.
   if (!v.open && seenOnce) { invite = ''; clearTimeout(backTimer); backTimer = setTimeout(() => { if (!invite) lookAgain(); }, 20000); }

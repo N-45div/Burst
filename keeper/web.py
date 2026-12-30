@@ -30,6 +30,7 @@ import gifts
 import guests
 import housekit
 import memory
+import real
 import room
 import samples
 import signin
@@ -253,7 +254,7 @@ its whole computer goes back in time. Then friends join by phone, and <b>whoever
 <div class="ideas chores" id="cPick">%s</div>
 <p class="err" id="cErr" role="alert"></p>
 <div id="cList"></div>
-<small>The host types any chore, about their own guests, and the AI plans it when it has allowance. A visitor's chore is about made-up people, and is always planned and built by the house, so it costs nothing. The gifts are on a screen: nothing is bought.</small>
+<small>The host types any chore, about their own guests, and the AI plans it when it has allowance. A visitor's chore is about made-up people, and is always planned and built by the house, so it costs nothing. The gifts are on a screen. “Make it real” finds a real shop on the map and practises the payment: nothing is bought.</small>
 </section>
 <section class="card" id="corner" aria-live="polite">
 <div class="label">Or be the one who breaks it</div>
@@ -282,7 +283,7 @@ its whole computer goes back in time. Then friends join by phone, and <b>whoever
 <div class="scroll"><table id="rows"><tr><th>When (UTC)</th><th>Round</th><th>Hit</th><th>Decoration</th><th>By</th><th>Result</th></tr>%s</table></div>
 </main>
 <footer>%s Two Fly.io Sprites. One gets wrecked, one keeps the score. Nothing on this page calls a model or Deepgram.</footer>
-<script src="/rewind.js"></script><script src="/chore.js"></script>
+<script src="/rewind.js"></script><script src="/chore.js"></script><script src="/real.js"></script>
 <script>%s</script>
 </body></html>""" % (CSS, aside, "".join('<button class="quiet" type="button" data-n="%d">%s</button>' % (n, e(t)) for n, t in enumerate(chore.SAMPLES)), s["round"], s["hits"], s["record"], s["bursts"], e(restore), s["bursts"], party_part(), cards, rows, e(note),
                      SHOW_JS.replace("__IDEAS__", json.dumps(housekit.IDEAS)).replace("__SAID__", json.dumps(samples.LINES)).replace("__TASTES__", json.dumps(taste.cards(taste.EXAMPLE))))
@@ -334,6 +335,7 @@ $('vIdeas').onclick = async e => {
 // A chore: one press, then Burst works through its own list, alone. The list is the Keeper's, step by step.
 let choreMine = '', choreOn = '';
 $('face').innerHTML = burstFace('idle');
+realButtons($('cList'), '/api/real', {});
 $('tastes').innerHTML = tasteHtml(__TASTES__, false);
 $('cPick').onclick = async e => {
   const b = e.target.closest('button'); if (!b || sending) return;
@@ -350,8 +352,8 @@ function drawChore(v) {
   choreInto($('cList'), c, false);
   if (on) choreMine = c.id;
   $('chores').classList.toggle('after', !!c && !on && c.id === choreMine);
-  $('cStatus').textContent = v.party ? 'A party is on. Chores wait.' : v.chore_host ? 'I am doing a chore for my host right now.' : on ? (c.rewind && c.rewind.rewinding ? 'Oops, I broke it. One moment...' : 'I am working. You can just watch.') : c && c.status === 'done' ? 'Done! Open the gifts, or give me another chore.' : 'Hi, I am Burst. Pick a chore for me!';
-  const mood = v.chore_host ? 'busy' : choreMood(c);
+  $('cStatus').textContent = v.party ? 'A party is on. Chores wait.' : v.chore_host ? 'I am doing a chore for my host right now.' : on ? (c.rewind && c.rewind.rewinding ? 'Oops, I broke it. One moment...' : 'I am working. You can just watch.') : c && c.status === 'done' && c.id === choreMine ? 'Done! Open the gifts, or give me another chore.' : 'Hi, I am Burst. Pick a chore for me!';
+  const mood = v.chore_host ? 'busy' : !on && c && c.id !== choreMine ? 'idle' : choreMood(c);       // proud of a chore you saw, not of a stranger's
   if ($('face').dataset.mood !== mood) { $('face').dataset.mood = mood; $('face').innerHTML = burstFace(mood); }
   $('cPick').hidden = on;
   $('cPick').querySelectorAll('button').forEach(b => { b.disabled = !!(v.party || v.chore_host || v.status === 'working'); });
@@ -568,7 +570,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, open(os.path.join(PAGES, path[1:] + ".html"), "rb").read(), "text/html; charset=utf-8")
         if path == "/look.css":
             return self.send(200, open(os.path.join(PAGES, "look.css"), "rb").read(), "text/css; charset=utf-8")
-        if path in ("/qr.js", "/sound.js", "/rewind.js", "/chore.js"):
+        if path in ("/qr.js", "/sound.js", "/rewind.js", "/chore.js", "/real.js"):
             return self.send(200, open(os.path.join(PAGES, path[1:]), "rb").read(), "text/javascript; charset=utf-8")
         if path.startswith("/tree/"):
             theirs = chore.private()           # the host's chore is on the page: only a screen that knows its name sees it
@@ -712,6 +714,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(200, {"ok": True})
             if path == "/api/gift/open":
                 return self.json(200 if gifts.open_it(str(body.get("id") or "")) else 404, {"ok": True})
+            if path in ("/api/real", "/api/host/real"):
+                # "Make it real": a shop on the map, a limit, a yes, and a test payment. Never a real one (real.py).
+                mine = path == "/api/host/real"
+                if mine and not host_ok(self):
+                    return not_host(self)
+                gid, do, city = str(body.get("id") or ""), body.get("do"), body.get("city")
+                if do == "yes":
+                    return self.json(200, real.yes(gid, mine, body.get("shop"), body.get("limit"), city))
+                return self.json(200, real.no(gid, mine) if do == "no" else real.look(gid, mine, city))
             if path == "/api/chore":
                 chore.ask_sample(body.get("n"), caller_of(self))
                 return self.json(200, {"ok": True})
@@ -803,7 +814,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     {"close": room.close_room, "skip": room.skip}[path.rsplit("/", 1)[1]]()
                 return self.json(200, room.host_view())
-        except (room.Refused, visitors.Refused, chore.Refused) as no:
+        except (room.Refused, visitors.Refused, chore.Refused, real.Refused) as no:
             return self.json(409, {"error": str(no)})
         self.json(404, {"error": "not found"})
 
@@ -818,4 +829,5 @@ if __name__ == "__main__":
     room.recover()          # a turn that was cut off by a restart has nobody left to finish it
     room.forget_again()     # and a wipe of the hit list that was cut off is done now
     chore.recover()         # a chore that was cut off goes on from its last ticked step
+    real.warm()             # and the made-up people's shops are looked up before the first visitor asks
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
