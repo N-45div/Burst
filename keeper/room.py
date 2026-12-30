@@ -19,6 +19,7 @@ import decorators
 import guests
 import memory
 import places
+import taste
 import turn
 import voice
 
@@ -203,6 +204,7 @@ def forget(hit_list=True):
             room.pop("welcome", None)
             room.pop("ears", None)     # the names the voice counted recordings by
             if not is_open(room):
+                room.pop("sign", None)         # a chore puts a guest's name on it
                 room["players"], room["last"], room["building"] = [], None, None
             save(room)
         voice.forget()             # and no spoken line with a guest's name is kept, nor one made from before now
@@ -219,11 +221,24 @@ def forget_again():
 
 # ---- the host -----------------------------------------------------------
 
-def open_room(sign=None, picture=None, tz=None):
+def open_room(sign=None, picture=None, tz=None, done=None):
     """Start a party. The piñata is rewound first, so the party gets a fresh one.
+    `done` is the name of a finished chore: then the party starts on the page that chore got ready.
 
     The host may say what the party celebrates. Those words go on the sign, and they are what must stay readable.
     """
+    import chore                       # chore.py uses this file, so it is read only when it is needed
+    ready = chore.record(done) if done else None
+    if ready:
+        sign, picture = ready["sign"], ready["picture"]
+    chore.pause()                      # a chore that is on the Tree lets go of it: a party always comes first
+    try:
+        return start_party(sign, picture, tz, done if ready else None)
+    finally:
+        chore.unpause()
+
+
+def start_party(sign, picture, tz, done):
     with LOCK:
         room = load()
         if is_open(room):
@@ -240,8 +255,8 @@ def open_room(sign=None, picture=None, tz=None):
             off = 0
         run_turn("--undress")          # a party that ran out without Close may still be on the Tree
         run_turn("--reset", "round ended early: a party started")
-        if sign and (sign, picture) != ("Merry Christmas", "tree"):
-            if run_turn("--dress", sign, "--emoji", PICTURES[picture]).returncode != 0:
+        if sign and (done or (sign, picture) != ("Merry Christmas", "tree")):
+            if run_turn("--dress", sign, "--emoji", PICTURES[picture], *(["--with-chore", done] if done else [])).returncode != 0:
                 sign = ""                      # the tree could not be dressed: the party plays on the Christmas page
         else:
             sign = ""
@@ -251,6 +266,9 @@ def open_room(sign=None, picture=None, tz=None):
                 "day": time.strftime("%Y-%m-%d", time.gmtime(time.time() - off * 60)),   # one party, one day: the host's
                 "players": [], "turn": 0, "status": "idle", "building": None,
                 "last": None, "wishes_used": 0}
+        if done:                       # each person the chore wrapped a gift for gets it when they join
+            import chore
+            room["gifts"] = {guests.key(g["name"]): g["id"] for g in chore.record(done)["gifts"]}
         save(room)
         return room
 
@@ -266,6 +284,7 @@ def close_room():
             room["players"], room["last"], room["building"], room["status"] = [], None, None, "idle"
             room.pop("welcome", None)
             room.pop("ears", None)
+            room.pop("gifts", None)
             save(room)
             voice.forget()             # nor any line the big screen said about them
             if was_open:
@@ -360,6 +379,9 @@ def join(code, name, city=None, who=None, caller=""):
             player["who"] = who
         if city:
             player["city"] = city
+        gift = (room.get("gifts") or {}).get(guests.key(base)) if name == base else None
+        if gift:
+            player["gift"], card["gift"] = gift, True
         room["welcome"] = dict(card, name=name, t=now, city=city or "")        # the big screen greets them
         room["players"].append(player)
         save(room)
@@ -403,6 +425,7 @@ def describe(room, me=None):
            "minutes_left": max(0, int((room["closes"] - time.time()) / 60)),
            "voice": voice.ready()}
     if me:
+        out["gift"] = "/gift/" + me["gift"] if me.get("gift") else ""
         # This guest may say a wish out loud instead of typing it
         out["ear"] = (voice.can_listen() and ears(room, me).get("n", 0) < MAX_LISTENS_EACH
                       and room.get("listens", 0) < MAX_LISTENS)
@@ -424,11 +447,35 @@ def view(token):
         return describe(room, me)
 
 
+def away():
+    """What Burst did by itself in the last day, for its host. Counted from the score, by plain code."""
+    try:
+        events = json.load(open(STATE, encoding="utf-8"))["events"]
+    except Exception:
+        return ""
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 86400))
+    alone = [e for e in events if e.get("kind") != "note" and not turn.guest_turn(e) and not e.get("player") and e.get("t", "") >= since]
+    burst = [e for e in alone if not e.get("ok")]
+    say = []
+    if alone:
+        many = "at least " if len(events) >= 400 and events[0].get("t", "") >= since else ""      # the score keeps the newest 400
+        say.append("In the last day I decorated the page %s%d times by myself." % (many, len(alone)))
+        if burst:
+            back = sum(1 for e in burst if e.get("restored"))
+            say.append("%d broke it, and I put the whole computer back %s." % (
+                len(burst), "every time" if back == len(burst) else "%d times" % back) if len(burst) > 1 else
+                "One broke it, and %s." % ("I put the whole computer back" if back else "the rewind did not work"))
+    out = decorators.allowance_out()
+    if out:
+        say.append("My AI allowance ran out on %s. Only you can top it up. Until then I work from the house’s own party box." % guests.nice_day(out))
+    return " ".join(say)
+
+
 def host_view():
     with LOCK:
         room = current()
         if not room:
-            return {"open": False, "ai_resting": ai_resting()}
+            return {"open": False, "ai_resting": ai_resting(), "away": away(), "tastes": taste.cards()[:60]}
         out = describe(room)
         out["code"] = room["code"]
         if room.get("welcome") and time.time() - room["welcome"]["t"] < HELLO_SHOWN:
@@ -666,6 +713,7 @@ def line(about, t):
             w = room.get("welcome")
             if not w or time.time() - w["t"] >= 45 or not same_moment(w["t"], t):
                 raise Refused("Nothing to say.")
+            gift = " There is a gift for you, on your phone." if w.get("gift") else ""
             who = about_guest(w.get("who", ""), found_city(room, w["name"]))
             town_only = who.startswith("from ")
             who = (" " if town_only else ", ") + who if who else ""      # "Ada from Pune", "Ada, the aunt from Pune"
@@ -673,8 +721,8 @@ def line(about, t):
                 then = (" brought %s." % bare(w["last_wish"])) if w.get("last_wish") else (" came to %s." % bare(w.get("last_party")))
                 # "Ada from Pune is back!", never "Ada is back from Pune!" (she did not just come back from there).
                 hello = "%s%s is back!" % (w["name"], who) if town_only else "%s is back%s!" % (w["name"], who)
-                return "%s Last time, on %s, %s%s" % (hello, spoken_day(w.get("last_day"), room.get("day") or ""), w["name"], then)
-            return "Say hello to %s%s!" % (w["name"], who)
+                return "%s Last time, on %s, %s%s%s" % (hello, spoken_day(w.get("last_day"), room.get("day") or ""), w["name"], then, gift)
+            return "Say hello to %s%s!%s" % (w["name"], who, gift)
         if about == "building":
             b = room.get("building")
             if room["status"] != "working" or not b or not same_moment(b["t"], t):

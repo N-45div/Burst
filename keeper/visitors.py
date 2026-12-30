@@ -12,6 +12,7 @@ import subprocess
 import threading
 import time
 
+import chore
 import housekit
 import room
 
@@ -34,6 +35,8 @@ def hit(idea):
             raise Refused("Pick one of the ideas on the page.")
         if room.current():
             raise Refused("A party is on right now. The page belongs to the party.")
+        if chore.busy():
+            raise Refused("Burst is busy with a chore right now. Watch it, then hit the page.")
         if now["status"] != "idle":
             raise Refused("Wait: the last hit is still being checked.")
         t = time.time()
@@ -81,6 +84,8 @@ def view():
                "wait": max(0, math.ceil(now["ready_at"] - time.time())),
                "left_today": max(0, DAILY - now["today"]) if now["day"] == time.strftime("%Y-%m-%d", time.gmtime()) else DAILY}
     out["party"] = bool(room.current())
+    # A visitor's chore is shown whole. The host's is only said to be going on: never what it is about.
+    out["chore"], out["chore_host"], out["closed"] = chore.view(chore.VISITOR), chore.due(), bool(chore.private())
     try:
         s = json.load(open(room.STATE, encoding="utf-8"))
         # "stuck" is true while the Tree is being rewound, and after a rewind that did not work.

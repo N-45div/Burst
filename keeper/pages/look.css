@@ -61,3 +61,31 @@ input::placeholder,textarea::placeholder{color:#A9A6D0}
 @keyframes spinback{to{transform:rotate(-360deg)}}
 @keyframes shake{25%{transform:translate(-6px,3px) rotate(-1deg)}75%{transform:translate(6px,-3px) rotate(1deg)}}
 @keyframes pop{from{transform:translateY(24px);opacity:0}}
+/* A chore's to-do list. */
+.chText{font-size:19px;font-weight:700;margin:12px 0 4px}
+.chSays{margin:4px 0 10px}
+.chSteps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.chSteps li{display:flex;gap:10px;align-items:flex-start;line-height:1.3}
+.chSteps i{flex:none;width:26px;height:26px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:800;font-size:15px;background:var(--line);color:var(--muted)}
+.chSteps span{min-width:0} .chSteps small{display:block;font-size:14px;margin-top:2px}
+.chSteps li.todo b{font-weight:600;color:var(--muted)}
+.chSteps li.done i{background:var(--mint);color:var(--ground)}
+.chSteps li.doing i{background:var(--sun);color:var(--ground)}
+.chSteps li.left i{background:var(--coral);color:var(--ground)}
+.chPhoto{display:block;margin:14px 0;font-weight:800} .chPhoto img{width:100%;display:block;border-radius:14px;margin-bottom:6px}
+@media (prefers-reduced-motion:no-preference){.chSteps li.doing i{animation:chTurn 1.4s linear infinite}}
+@keyframes chTurn{to{transform:rotate(360deg)}}
+/* Burst itself, the taste cards and the gifts. */
+.say{display:flex;align-items:center;gap:14px} .burstFace{flex:none;width:76px;height:76px}
+.tastes{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.taste{background:var(--ground);border-radius:16px;padding:12px 14px;min-width:0} .taste small{color:var(--muted);font-size:14px;display:inline-block}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0} .chip{background:var(--line);border-radius:14px;padding:3px 11px;font-size:15px;max-width:100%;box-sizing:border-box}
+.chip.no{background:none;box-shadow:inset 0 0 0 2px var(--line);color:var(--muted)}
+.chip button{background:none;border:0;color:inherit;font-size:17px;padding:0 2px 0 8px;min-height:0;line-height:1;cursor:pointer}
+.gifts{list-style:none;margin:14px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.gifts li{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--ground);border-radius:16px;padding:10px 14px} .gifts small{display:block;font-size:14px} .gifts em{color:var(--mint);font-style:normal;font-weight:800}
+.gifts .btn{flex:none;background:var(--sun);color:var(--ground);font-weight:800;text-decoration:none;border-radius:999px;padding:10px 16px} .gifts button{flex:none}
+@media (prefers-reduced-motion:no-preference){.burstFace.busy{animation:bfBob .7s ease-in-out infinite alternate} .burstFace.oops{animation:bfShake .15s linear infinite} .burstFace.proud{animation:bfPop .6s ease-out}}
+@keyframes bfBob{to{transform:translateY(-6px) rotate(5deg)}} @keyframes bfShake{from{transform:rotate(-5deg)}to{transform:rotate(5deg)}} @keyframes bfPop{40%{transform:scale(1.25) rotate(-8deg)}}
+#chores.after{display:flex;flex-direction:column} #chores.after #cPick,#chores.after #cErr{order:1;margin-top:14px} #chores.after>small{order:2}
+summary{cursor:pointer;font-weight:800;margin:12px 0 10px}

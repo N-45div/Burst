@@ -41,7 +41,7 @@ PICTURES = {
     "cloud": "\u2601\uFE0F", "sun": "\u2600\uFE0F", "sunshine": "\u2600\uFE0F", "moon": "\U0001F319", "star": "\u2B50",
     "sparkle": "\u2728", "glitter": "\u2728", "rainbow": "\U0001F308", "lightning": "\u26A1", "fire": "\U0001F525",
     "flame": "\U0001F525", "flower": "\U0001F338", "blossom": "\U0001F338", "rose": "\U0001F339", "sunflower": "\U0001F33B",
-    "tulip": "\U0001F337", "tree": "\U0001F333", "palm": "\U0001F334", "cactus": "\U0001F335", "leaf": "\U0001F342",
+    "tulip": "\U0001F337", "jasmine": "\U0001F33C", "daisy": "\U0001F33C", "marigold": "\U0001F33C", "lily": "\U0001F338", "lotus": "\U0001F338", "tree": "\U0001F333", "palm": "\U0001F334", "cactus": "\U0001F335", "leaf": "\U0001F342",
     "mushroom": "\U0001F344", "wave": "\U0001F30A", "ocean": "\U0001F30A", "sea": "\U0001F30A", "volcano": "\U0001F30B",
     "planet": "\U0001FA90", "earth": "\U0001F30D", "world": "\U0001F30D", "globe": "\U0001F30D", "comet": "\u2604\uFE0F",
     # party things
@@ -231,23 +231,29 @@ def ribbon(words, hit):
             'text-overflow:ellipsis;pointer-events:none">%s</div>' % (14 + 40 * (hit - 1), html.escape(words)))
 
 
-def wish_decoration(wish, state, player=None, bolder=0):
+def wish_decoration(wish, state, player=None, bolder=0, label=True, beside=None):
     """Build a friend's wish with no AI. The words are only ever used as text: they are never run as code.
 
     `bolder` starts the decoration some steps bolder. A visitor on the public page gets that,
-    so someone who is alone for a minute still sees a real burst.
+    so someone who is alone for a minute still sees a real burst. A chore's page has no labels (label=False).
+    `beside`: how the decorations already on that page move. Then this one moves in another way, and a big one stands
+    at the side, so nothing is piled on top of anything and the picture under the sign stays in sight.
     """
     wish = " ".join((wish or "").split())[:200]
     hit = state.get("hits", 0) + 1
     pictures, move, extra = read(wish)
     bold = max(1, min(12, hit + extra + bolder))
+    if beside is not None and move in beside:
+        move = next((m for m in ("rise", "twinkle", "fall", "parade", "pile", "pop") if m not in beside), move)
     token = hashlib.md5(("%s|%s|%s" % (wish, state.get("round", 0), hit)).encode()).hexdigest()
     uid = "hk%d%s" % (hit, token[:5])
     piece = build(pictures or PLAIN, move, bold, int(token[5:12], 16), uid)
-    label = wish          # the wish only: the page is public, so a guest's name is never written on it
+    if beside is not None:
+        piece = piece.replace("left:50%", "left:18%").replace("calc(50% ", "calc(84% ")        # giant: at the left. spin: at the right
     short = wish[:60] + ("..." if len(wish) > 60 else "")
     return {"name": "%s, %s" % (short, SAYS[move]), "by": "the house", "files": [], "shell": "",
-            "html": piece + "\n" + ribbon(label[:80], hit),
+            # the label says the wish only: the page is public, so a guest's name is never written on it
+            "html": piece + ("\n" + ribbon(wish[:80], hit) if label else ""),
             "kit": {"move": move, "bold": bold, "pictures": len(pictures)}}
 
 

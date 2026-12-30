@@ -1,8 +1,10 @@
 # Burst
 
-**A personal party host that remembers who came last time.** Friends in different places decorate one live page together, to celebrate anything: a birthday, a new year, Christmas. On your turn you tell the AI one thing to add, and it writes the code. Every wish adds one more decoration; nothing is ever removed. When the page finally breaks, it bursts, **whoever broke it wins the round**, and the whole computer goes back in time.
+**A personal party agent that knows everyone's taste.** Give it one chore: "Get the page ready for Maya's birthday. Ben and Rose are coming too." It works alone. It looks at each person's taste card, writes its own to-do list, puts something for each of them on a live page, and wraps the right cake, cookie or pet for the right person. A real browser checks every step. When a step breaks the page, the whole computer goes back in time and Burst tries again, smaller.
 
-**Playing alone?** Open the demo, pick a decoration, and try to cover the sign.
+Then your friends join from their phones and decorate the page together. When it finally breaks, it bursts, and **whoever broke it wins the round**.
+
+**Judging alone?** Open the demo and press one of the three chores. It takes about half a minute, and you can open the gifts.
 
 **Try it:** https://burst-keeper-bizim.sprites.app · **See a party:** [real screens and the voice](https://burst-keeper-bizim.sprites.app/#party) · **Source:** this repository
 
@@ -28,6 +30,28 @@ Phones, TV and public visitors
 
 The Keeper's page is public; the Tree it shows stays private, and the Keeper passes its page on. The public page shows what a party looks like (real screens, with made-up guests) and has a button to hear the big screen's voice. The host screen (`/host`) needs the host's WorkOS sign-in or the secret host link.
 
+## Give it a chore
+
+The host types a chore in plain words, for now or for tomorrow at 7 in the morning. Then Burst does this, with nobody watching:
+
+1. **It looks at the taste cards.** One small card for each person: what they like, what to keep away from them, and how they play ("goes big: broke the page 2 of 2 times"). Nothing on a card is guessed. It is counted from what the person brought to earlier parties, or it is what the host said. "She loves tigers" in a chore goes on Maya's card, and is still there next time. When a chore names nobody, Pinecone looks for the closest thing in the guest book by meaning.
+2. **It writes its own to-do list,** with something for each person it is about.
+3. **It does the list on the Tree,** one step at a time. Only the real check can tick a step, never the AI's word. If a decoration hides the sign or slows the page down, the whole Tree Sprite goes back to its checkpoint, the parts that passed go on again, and that one is tried again, smaller. After three tries it is left out, and the report says so.
+4. **It wraps a gift for each person,** eight at most. A birthday gets a cake, somebody who loves an animal gets it as a pet, and everyone else gets a cookie of the thing they love. Each gift is checked against its owner's card before it is wrapped, and has its own secret link. You tap the box and it bursts open.
+5. **It reports back:** how long it took, what broke, what it left out. It keeps the finished page and puts the Tree back.
+
+The host can send the page and the gifts, and sees who opened theirs. Or the host opens a party on that page: when Ben joins, Ben's gift is on Ben's phone.
+
+A chore that is cut off goes on from its last ticked step, because the list is on the Keeper and nothing of it is only on the Tree. A party always comes first: the chore lets go, waits, and finishes afterwards.
+
+**What the AI does here.** When its allowance is there, the AI plans the chore, chooses the gifts (only from what is really on the card) and writes the code of each decoration, and hears why a try broke the page. Its allowance has been used up since 28 Dec, so today the house does all of that with plain rules, and every screen says so. The chore's own words go to the AI, and what the people in it like. Burst does not tell the AI whose taste it is, unless the host typed that name in the chore. A wish is sent as it was typed, so a name inside a wish goes with it.
+
+**The gifts are on a screen.** Nothing is bought, and nothing is sent to anybody's house.
+
+**Nobody peeks.** While Burst works on the host's chore, the public page shows a wrapped box instead of the live page. Only the host's screen sees it, until the host sends the link or opens a party on it.
+
+**On the public page** anybody can press one of three ready-made chores. They are about three made-up people, are always planned and built by the house, cost nothing, and never open the real guest book.
+
 ## How a party works
 
 1. The host opens a room and types what the party celebrates: "Happy Birthday Maya", "Happy New Year". Those words go on the page.
@@ -51,7 +75,7 @@ The Keeper's page is public; the Tree it shows stays private, and the Keeper pas
 
 ## No room code? Play alone
 
-The show page has a corner for a visitor who is alone. Before anything happens, it shows the last real burst: its photo, why it burst and how fast the Tree came back. Pick one of six ideas, and the house builds it into the live page. Keep going until the page bursts and the computer goes back in time. A visitor's hit never asks the AI, so it costs nothing, and no words typed by a stranger ever reach the page.
+Besides the three chores, the show page has a corner for a visitor who is alone. Before anything happens, it shows the last real burst: its photo, why it burst and how fast the Tree came back. Pick one of six ideas, and the house builds it into the live page. Keep going until the page bursts and the computer goes back in time. A visitor's hit never asks the AI, so it costs nothing, and no words typed by a stranger ever reach the page.
 
 When a page bursts, the last version that survived is kept. The burst card links to it, so the people who built it can keep it.
 
@@ -67,11 +91,11 @@ A guest can say who they are when they join. The next time, a first name is enou
 
 **Pinecone finds the answer by meaning.** Each moment of a party (who came, who they are, from where, what they asked for and what was built) is saved as one sentence in a Pinecone index through the Sprites connector. Pinecone searches it by words and by meaning at once, so "who brought something cold?" finds the snowman. The closest answer is shown first, the others smaller. If Pinecone does not answer in time, the book answers by matching words and says so. A second shelf remembers the decorations of the Tree's own turns, when no party is on, and whether they burst (not the public page's visitor hits, and never a party guest's wish); before a wish, a guest's phone can ask it how many things like it the Tree has seen, and how many of them burst.
 
-What it asks for: a first name, what the guest says they are, a city, and it keeps what they asked for. It also keeps the party's sign words, the day, and what was built. A second guest with a name already in the room ("Maya 2") is someone else: the book is not asked about her, and nothing of hers is written under the first Maya's name. It never asks for a family name, an address, a photo or anything about health. It keeps only the first word of the name, and no city with numbers in it. It cannot check everything people type.
+What it asks for: a first name, what the guest says they are, a city, and it keeps what they asked for. It also keeps the party's sign words, the day, what was built, whether it broke the page, and what the host said a person likes or does not like. The taste cards are made from exactly that. Only the host sees them, never while a party is on the screen, and the host can take back anything they said. A second guest with a name already in the room ("Maya 2") is someone else: the book is not asked about her, and nothing of hers is written under the first Maya's name. It never asks for a family name, an address, a photo or anything about health. It keeps only the first word of the name, and no city with numbers in it. It cannot check everything people type.
 
-A guest's name is shown only inside the party room. The public page says "a guest asked". Only the host can ask the book. One button wipes it (close the room first), and the same button takes the guests' wishes, photos, kept pages and the party's sign words out of the public hit list. If that is cut off halfway, the next turn outside a party finishes it, always before a new party starts. When a party ends, its page comes off the live page: nobody else adds to it.
+A guest's name is shown only inside the party room. The public page says "a guest asked". Only the host can ask the book. One button wipes it (close the room first), with the taste cards, the host's chores, their finished pages and the gifts, and the same button takes the guests' wishes, photos, kept pages and the party's sign words out of the public hit list. If that is cut off halfway, the next turn outside a party finishes it, always before a new party starts. When a party ends, its page comes off the live page: nobody else adds to it.
 
-When no party is on, the Christmas tree gets one decoration every 15 minutes. The AI builds one of them an hour and the house builds the others, so the AI's allowance is kept for parties. The AI is asked at most 150 times a day in all; after that the house builds everything until the next day. The footer of the public page says how many of today's turns the AI built, or that its allowance has run out.
+When no party is on and there is no chore to do, the Christmas tree gets one decoration every 15 minutes. While the AI has allowance, it builds one of them an hour and the house builds the others, so the allowance is kept for chores and parties. The AI is asked at most 150 times a day in all; after that the house builds everything until the next day. The footer of the public page says how many of today's turns the AI built, or that its allowance has run out.
 
 ![The host screen during a birthday party](docs/birthday-host.jpg)
 
@@ -96,13 +120,16 @@ What it keeps: Burst keeps no recording, ever, and writes no words that were sai
 |---|---|
 | `tree/` | The page that gets decorated, and the small tool that applies one decoration |
 | `keeper/turn.py` | One turn: ask the AI, apply, check, burst and rewind |
+| `keeper/chore.py` | A chore: the to-do list, its steps on the Tree, going on after a cut, and the report |
+| `keeper/taste.py` | The taste cards: what each person likes, from the guest book and from the host's own words |
+| `keeper/gifts.py`, `keeper/pages/gift.html` | The gifts: the right cake, cookie or pet for each person, each with its own page |
 | `keeper/decorators.py` | Asks the AI for one decoration (the page only, never a shell), through the Ollama connector |
 | `keeper/housekit.py` | The house's party box: builds a wish with no AI, when the AI cannot be reached |
 | `keeper/check.py` | The check, in a real headless browser |
 | `keeper/room.py`, `keeper/pages/` | The party room, the phone page and the host screen |
 | `keeper/web.py` | The web server on port 8080: the show page, `/play`, `/host` and the `/tree/` pass-through |
 | `keeper/visitors.py` | The corner of the show page where a visitor with no room code can hit it |
-| `keeper/pages/qr.js`, `sound.js`, `rewind.js` | A small QR code maker, the game sounds (no libraries, no audio files), and the rewind panel over the live page |
+| `keeper/pages/qr.js`, `sound.js`, `rewind.js`, `chore.js` | A small QR code maker, the game sounds (no libraries, no audio files), the rewind panel over the live page, and Burst's face with its to-do list |
 | `keeper/pages/look.css` | The look of every screen |
 | `keeper/places.py` | A typed city becomes a spot on the map |
 | `keeper/guests.py` | The guest book: who came, who they are, what they brought |
@@ -111,7 +138,7 @@ What it keeps: Burst keeps no recording, ever, and writes no words that were sai
 | `keeper/voice.py` | The voice, through the Deepgram connector: the big screen speaks, a guest's spoken wish becomes words, with caps and a day's budget |
 | `keeper/samples.py` | Makes the three voice samples for the public page, once, with made-up guests |
 | `keeper/proc.py` | Tells whether a test that set real files aside is still running (its number and its start time) |
-| `keeper/*test.py` | Tests that run on the real Sprites, with the real AI when it can be reached. `selftest.py` breaks the page on purpose. `wipetest.py` runs anywhere, with a pretend Pinecone |
+| `keeper/*test.py` | Tests that run on the real Sprites, with the real AI when it can be reached. `selftest.py` breaks the page on purpose. `wipetest.py` runs anywhere, with a pretend Pinecone, and so does the first part of `choretest.py`, with a pretend Tree |
 | `scripts/` | Small `curl` scripts that drive Sprites through the Sprites API |
 
 ## Set it up yourself
@@ -145,6 +172,8 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 - No real phone has played yet. All tests so far use pretend phones on the Keeper.
 - A burst clears the whole round. Going back only one step is not built yet. The last page that survived is kept as a page to look at.
 - The house's party box knows English words only, and the same wish always looks the same. The spoken "who you are" line knows English family words only; other words are said as typed.
+- When the house plans a chore, it reads English words by plain rules: who, which occasion, what they love. It says so when it has no picture for a word, and it turns down a chore that has nothing to do with a page. A person is known by their first name, so two different Bens share one card. "She" and "he" mean the person who was named last, which can be a wrong guess: the report says what was learned, and one tap takes it off the card.
+- A gift is for whoever has its link, or joins the party under that first name. Burst does not check who that is.
 - The check looks at one screen size (1280 by 720).
 - The check looks at a page for about 4 seconds. A page that waits longer and then sends its own frame to another address is not caught. It can load nothing from there into the party's page: every viewer's browser is told to load the page's own files only. That limit was tried in Chromium, not in Safari or Firefox.
 - While a wish is being checked, the open `/tree/` view already shows it for a few seconds. The big screen and the phones load the live view again only when the turn has finished.

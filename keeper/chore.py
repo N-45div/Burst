@@ -1,0 +1,933 @@
+"""A chore. The host gives Burst one job in plain words, and Burst finishes it alone. Runs ON THE KEEPER.
+
+  "Get the page ready for Maya's birthday. She loves tigers. Ben and Rose are coming too."
+
+  1. It looks at the taste cards of the people the chore is about, and writes down what it just learned (taste.py).
+  2. It writes its own to-do list, with something for each of them (the AI does, or the house when the AI cannot be reached).
+  3. It does the list on the Tree: the sign first, then one decoration at a time.
+  4. It wraps a gift for each person: the right cake, cookie or pet (gifts.py).
+  5. After every step a real browser looks at the page. Only that check can tick a step, never the AI's word.
+  6. When a decoration breaks the page, the whole Tree goes back in time, the parts that passed go on again,
+     and it tries that one again, smaller. After three tries it leaves it out, and says so.
+  7. It keeps the finished page, and puts the Tree back as it was.
+
+Everything a chore needs to go on is in one file on the Keeper, and nothing of it is only on the Tree. So a
+chore that is cut off (a restart, a party that comes first, a Sprite that fell asleep) goes on from its last
+ticked step. The web server starts it; the quarter-hour turn picks up any chore that was left, or is due.
+
+A visitor on the public page may give one of three ready-made chores, about made-up people with made-up cards.
+Those are always done by the house: they ask no AI and never open the guest book, so a stranger can spend
+nothing and learn nothing.
+"""
+import base64
+import json
+import os
+import re
+import secrets
+import subprocess
+import threading
+import time
+
+import decorators
+import gifts
+import guests
+import housekit
+import room
+import taste
+import turn
+
+HOST, VISITOR = "host", "visitor"
+LIVE = ("waiting", "working")
+TEXT_CHARS = 300
+TRIES = 3                # how often one decoration may break the page before it is left out
+MOST = 4                 # decorations in one chore: the page must stay easy to read
+LONGEST = 150            # seconds after which one run starts no new step or try (the quarter-hour turn is stopped at 300)
+SETBACKS = 6             # times a chore may be held up (the Tree does not answer, ...) before it gives up
+KEEP = {HOST: 40, VISITOR: 12}   # finished chores kept, with their page and photo
+MORNING = 7              # "tomorrow morning" starts at this hour, on the host's clock
+GAP = 10                 # seconds between two visitors' chores
+DAILY = 120              # visitors' chores in one day (UTC)
+EACH = 12                # of them for one caller, so nobody can use up everybody's
+ID = r"[vh]-[A-Za-z0-9_-]{10,20}"
+
+# What a visitor may ask for, about the made-up people in taste.EXAMPLE. The house reads these words like any other chore.
+SAMPLES = ["Get the page ready for Maya's birthday. Ben and Rose are coming too.",
+           "Get ready for New Year's Eve. Something for everyone, please.",
+           "Welcome Grandma home. She likes tea."]
+
+LOCK = threading.RLock()
+running = set()          # the slots this web server is working on
+visits = {"day": "", "n": 0, "ready_at": 0.0, "by": {}}
+
+
+class Refused(Exception):
+    """This chore cannot be taken now. The message is shown to the person who asked."""
+
+
+class Cannot(Exception):
+    """This chore cannot be done at all. The message is shown on it."""
+
+
+class HeldUp(Exception):
+    """Something is in the way right now. The chore is tried again later, from its last ticked step."""
+
+
+class Stopped(Exception):
+    """The host stopped it."""
+
+
+class Later(Exception):
+    """This run has had its time. The next one goes on from here."""
+
+
+class PartyFirst(Exception):
+    """A party is on, or about to start."""
+
+
+# ---- the files ----------------------------------------------------------
+# Paths are found when they are used: the tests point turn.DATA elsewhere.
+
+def path(slot):
+    return os.path.join(turn.DATA, "chore-%s.json" % slot)
+
+
+def shelf(name=""):
+    return os.path.join(turn.DATA, "chores", name)
+
+
+def load(slot):
+    try:
+        return json.load(open(path(slot), encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def write(where, data):
+    os.makedirs(os.path.dirname(where), exist_ok=True)
+    tmp = "%s.%d.tmp" % (where, os.getpid())
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, where)
+
+
+def save(c):
+    write(path(c["slot"]), c)
+
+
+def record(cid):
+    """A finished chore, by its name: its words, its list and its decorations."""
+    if not re.fullmatch(ID, cid or ""):
+        return None
+    try:
+        return json.load(open(shelf(cid + ".json"), encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def stop_flag(slot):
+    return os.path.join(turn.DATA, "chore-%s.stop" % slot)
+
+
+def pause_flag():
+    return os.path.join(turn.DATA, "chore.pause")
+
+
+def touch(where, text=""):
+    os.makedirs(os.path.dirname(where), exist_ok=True)
+    with open(where, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def gone(where):
+    try:
+        os.remove(where)
+    except OSError:
+        pass
+
+
+def pause():
+    """A party is about to start: a chore on the Tree lets go of it after the step it is on."""
+    touch(pause_flag())
+
+
+def unpause():
+    gone(pause_flag())
+
+
+def party_first():
+    try:
+        waiting = time.time() - os.path.getmtime(pause_flag()) < 300     # an old note is nobody's
+    except OSError:
+        waiting = False
+    return waiting or turn.party_is_on()
+
+
+def told_to_stop(c):
+    try:
+        return open(stop_flag(c["slot"]), encoding="utf-8").read().strip() == c["id"]
+    except OSError:
+        return False
+
+
+# ---- giving a chore (the web server) ------------------------------------
+
+def live(slot):
+    c = load(slot)
+    return c if c and c.get("status") in LIVE else None
+
+
+def busy():
+    """True while a chore is on the Tree, or is about to be. A chore for tomorrow is in nobody's way."""
+    return any(c and c["due"] <= time.time() for c in (live(HOST), live(VISITOR)))
+
+
+def new(slot, text, due=0.0):
+    return {"id": ("h-" if slot == HOST else "v-") + secrets.token_urlsafe(9), "slot": slot, "text": text,
+            "asked": time.time(), "due": due, "status": "waiting", "why": "", "setbacks": 0, "secs": 0.0,
+            "steps": [{"k": "cards", "what": "Look at the taste cards", "state": "todo", "note": ""},
+                      {"k": "plan", "what": "Write the to-do list", "state": "todo", "note": ""}],
+            "sign": "", "picture": "tree", "people": [], "decos": [], "gifts": [], "rewinds": []}
+
+
+def ask(text, when="now", tz=0):
+    """The host gives a chore. It starts at once, or tomorrow morning."""
+    text = " ".join("".join(c for c in str(text or "") if c.isprintable() or c.isspace()).split())[:TEXT_CHARS]
+    if len(text) < 4:
+        raise Refused("Say what needs doing first.")
+    with LOCK:
+        if live(HOST):
+            raise Refused("One chore at a time. Stop the one I have first.")
+        gone(stop_flag(HOST))
+        c = new(HOST, text, morning(tz) if when == "morning" else 0.0)
+        save(c)
+    start(HOST)
+    return c
+
+
+def morning(tz):
+    """The next seven o'clock on the host's clock. tz: minutes from UTC, the way a browser says it."""
+    try:
+        off = max(-840, min(840, int(tz))) * 60
+    except (TypeError, ValueError):
+        off = 0
+    local = time.time() - off
+    at = local // 86400 * 86400 + MORNING * 3600
+    return (at if at > local else at + 86400) + off
+
+
+def ask_sample(n, caller=""):
+    """A visitor picks one of the ready-made chores. caller: who is asking, "" when nobody can tell."""
+    if type(n) is not int or not 0 <= n < len(SAMPLES):
+        raise Refused("Pick one of the chores on the page.")
+    if room.current():
+        raise Refused("A party is on right now. The page belongs to the party.")
+    with LOCK:
+        mine = live(HOST)
+        if mine and mine["due"] <= time.time():
+            raise Refused("Burst is doing a chore for its host right now. Try again in a minute.")
+        if live(VISITOR):
+            raise Refused("One chore at a time. Watch this one first.")
+        now = time.time()
+        if now < visits["ready_at"]:
+            raise Refused("Wait a few seconds, then give it another one.")
+        day = time.strftime("%Y-%m-%d", time.gmtime(now))
+        if day != visits["day"]:
+            visits["day"], visits["n"], visits["by"] = day, 0, {}
+        if visits["n"] >= DAILY:
+            raise Refused("That is all the visitors' chores for today. They start again at midnight UTC.")
+        if caller and visits["by"].get(caller, 0) >= EACH:
+            raise Refused("You gave me %d chores today, thank you! Now try to burst the page." % EACH)
+        visits["n"] += 1
+        if caller:
+            visits["by"][caller] = visits["by"].get(caller, 0) + 1
+        gone(stop_flag(VISITOR))
+        save(new(VISITOR, SAMPLES[n]))
+    start(VISITOR)
+
+
+def stop():
+    """The host stops the chore. One that is being done lets go after the step it is on."""
+    with LOCK:
+        c = live(HOST)
+        if not c:
+            raise Refused("There is no chore to stop.")
+        touch(stop_flag(HOST), c["id"])
+        if c["status"] == "waiting" and HOST not in running:
+            c.update(status="stopped", why="You stopped it.", finished=time.time())
+            save(c)
+        elif HOST not in running:           # the quarter-hour turn left it for later: a run of its own meets the note and stops it
+            start(HOST)
+
+
+def start(slot):
+    threading.Thread(target=run, args=(slot,), daemon=True).start()
+
+
+def run(slot):
+    """Works on a chore until it is finished, in the web server's own thread. Each run is a turn of its own
+    (turn.py --chore), so it holds the turn's lock and nothing else touches the Tree meanwhile."""
+    with LOCK:
+        if slot in running:
+            return
+        running.add(slot)
+    try:
+        for _ in range(12):
+            c = load(slot)
+            if not c or c["status"] not in LIVE or c["due"] > time.time():
+                return
+            if slot == HOST and room.current():
+                return                              # the quarter-hour turn goes on with it after the party
+            try:
+                room.run_turn("--chore", slot)
+            except subprocess.TimeoutExpired:
+                print("chore: one run took too long", flush=True)       # the next run goes on from the last ticked step
+            except Exception as e:
+                print("chore: a run failed (%s)" % type(e).__name__, flush=True)
+            c = load(slot)
+            if c and c["status"] in LIVE:
+                time.sleep(8 if c["status"] == "waiting" else 1)
+    finally:
+        with LOCK:
+            running.discard(slot)
+            c = load(VISITOR) if slot == VISITOR else None
+            if c and c["status"] in LIVE:           # nobody comes back for a visitor's chore
+                c.update(status="failed", why=c.get("why") or "Something was in the way. Try it again.", finished=time.time())
+                save(c)
+            if slot == VISITOR:
+                visits["ready_at"] = time.time() + GAP
+
+
+def recover():
+    """The web server starts: a chore that was being done when it stopped goes on."""
+    for slot in (HOST, VISITOR):
+        if live(slot):
+            start(slot)
+
+
+def forget():
+    """The host wiped the guest book. A chore may name people, so every chore of the host's goes too."""
+    with LOCK:
+        gone(path(HOST))
+        gone(stop_flag(HOST))
+        for f in os.listdir(shelf()) if os.path.isdir(shelf()) else []:
+            if f.startswith("h-"):
+                gone(shelf(f))
+        gifts.forget(keep=lambda g: g["id"].startswith("v-"))
+
+
+# ---- reading a chore with no AI ------------------------------------------
+
+# (what the chore says, the sign, the picture, what the house adds when the chore names too little)
+BIRTHDAY = r"birthday|b-?day|turning \d+|turns \d+"
+# A page to remember somebody is quiet: no confetti, no gifts, and nobody else's giant disco ball.
+QUIET = r"\bpassed away\b|\bdeath\b|\bdied\b|\bin (?:loving )?memory\b|\bmemorial\b|\bfuneral\b|\brest in peace\b"
+FEASTS = r"\b(navratri|dussehra|janmashtami|pongal|onam|lohri|ugadi|baisakhi|raksha bandhan|ganesh chaturthi|easter|halloween|thanksgiving|hanukkah|" \
+         r"valentine['’]?s day|(?:mother|father|women|children|teacher)['’]?s['’]? day|independence day|republic day)\b"
+OCCASIONS = [
+    (QUIET, "In Loving Memory", "heart", ["flowers falling", "candles"]),
+    (BIRTHDAY, "Happy Birthday", "cake", ["balloons floating up", "a confetti cannon", "twinkling stars"]),
+    (r"new year", "Happy New Year", "fireworks", ["fireworks", "twinkling stars", "falling confetti"]),
+    (r"anniversary", "Happy Anniversary", "rings", ["hearts floating up", "falling roses", "twinkling stars"]),
+    (r"wedding|married|engage[dm]", "Congratulations", "rings", ["hearts floating up", "falling roses", "a confetti cannon"]),
+    (r"bab(?:y|ies)\b", "Welcome Baby", "baby", ["twinkling stars", "butterflies flying", "balloons floating up"]),
+    (r"graduat|\bexams?\b|\bdegree\b|\bpassed\b", "Congratulations", "cap", ["a confetti cannon", "twinkling stars", "balloons floating up"]),
+    (r"new (?:home|house|flat|place)|house-?warming", "Happy New Home", "house", ["flowers falling", "twinkling fairy lights", "balloons floating up"]),
+    (r"welcome|com(?:es|ing) home|com(?:es|ing) back", "Welcome Home", "house", ["balloons floating up", "flowers falling", "twinkling stars"]),
+    (r"thank", "Thank You", "heart", ["hearts floating up", "flowers falling", "twinkling stars"]),
+    (r"\bwon\b(?!['’]t)|winner|champion|trophy", "Well Done", "trophy", ["a confetti cannon", "twinkling stars", "balloons floating up"]),
+    (r"diwali|deepavali", "Happy Diwali", "party", ["lanterns rising", "twinkling fairy lights", "fireworks"]),
+    (r"\beid\b", "Eid Mubarak", "party", ["twinkling stars", "lanterns rising", "a small moon"]),
+    (r"\bholi\b", "Happy Holi", "party", ["a confetti cannon", "flowers falling", "balloons floating up"]),
+    (r"christmas|xmas", "Merry Christmas", "tree", ["falling snow", "twinkling fairy lights", "a small snowman"]),
+    (r"party|celebrat|page|sign|decorat|reunion|picnic", "Let’s Celebrate", "party", ["balloons floating up", "a confetti cannon", "twinkling stars"]),
+]
+def house_plan(text, people=()):
+    """A to-do list made with plain rules: what the chore asks for, then something for each person, then what suits
+    the day. Raises Cannot when the words have nothing to do with a page."""
+    said = taste.said(text)
+    hit = next((o for o in OCCASIONS if re.search(o[0], text.lower())), None)
+    feast = re.search(FEASTS, text, re.I)
+    if feast and (not hit or hit is OCCASIONS[-1]):
+        hit = ("", "Happy " + " ".join(w[:1].upper() + w[1:] for w in feast.group(1).split()), "party", OCCASIONS[-1][3])
+    quiet = hit is OCCASIONS[0]
+    wants = [s for s in said if not s["no"] and housekit.read(s["what"])[0]]
+    if not hit and not wants:
+        raise Cannot("I cannot do that one. I can get a page ready: tell me who or what it is for, and what they love.")
+    _, sign, picture, fill = hit or OCCASIONS[-1]
+    quoted = re.search(r"[\"“]([^\"“”<>]{2,%d})[\"”]" % room.SIGN_CHARS, text)
+    name = taste.name_in(text)
+    if quiet:
+        people = [dict(p, style="") for p in people if p["name"] in name.split(" and ")]
+    if quoted:
+        sign = quoted.group(1).strip()                     # words in quotes are the sign, as the host wrote them
+    elif name and quiet:
+        sign = "In Memory of " + name if len(name) <= room.SIGN_CHARS - 13 else sign
+    elif name and not feast and sign not in ("Merry Christmas", "Let’s Celebrate"):
+        both = name.replace(" and ", " & ")
+        sign = next((s for s in (sign + " " + name, sign + " " + both, both if both != name else "") if s and len(s) <= room.SIGN_CHARS), sign)
+    avoid = [s["what"] for s in said if s["no"]] + [a for p in people for a in p["avoid"]]
+    ideas = []
+
+    def add(what, why, who="", bold=0):
+        if len(ideas) < MOST and not any(taste.same(what, x) for x in avoid + [i["idea"] for i in ideas]):
+            ideas.append({"idea": what[:80], "why": why, "for": who, "bold": bold})
+            return True
+        return False
+
+    def owner(s):
+        return next((p["name"] for p in people if s["who"] and s["who"].lower() in (p["name"].lower(), p["who"].lower())), "")
+
+    others = [p for p in people if p["likes"] and not p.get("near") and p["name"] not in [owner(s) for s in wants]]
+    for s in wants[:MOST - min(2, len(others))]:           # there is always room for the other people's taste
+        add(s["what"], "you told me %s likes it" % s["who"] if s["who"] else "you asked for it", owner(s))
+
+    def from_card(p):
+        big = p["style"] == "big"
+        for x in p["likes"]:
+            why = "you told me %s likes it" % p["name"] if x["told"] else "%s %s" % (p["name"], x["how"])
+            if housekit.read(x["what"])[0] and add(x["what"], why + (", and goes big" if big else ""), p["name"], 2 if big else 0):
+                return
+
+    for p in people:                                       # one thing for each person
+        if p["name"] not in [i["for"] for i in ideas] and not (p.get("near") and len(ideas) >= 3):
+            from_card(p)
+    for p in people:                                       # still room? A second thing somebody likes, before anything plain
+        if len(ideas) < 3:
+            from_card(p)
+    for f in fill:
+        if len(ideas) < 3:
+            add(f, "it is quiet and kind" if quiet else "it suits the day")
+    unknown = list(dict.fromkeys(s["what"] for s in said if s["asked"] and not s["no"] and not housekit.read(s["what"])[0]))
+    return {"sign": sign, "picture": picture, "ideas": ideas, "words": "", "unknown": unknown[:3], "choices": {}, "by": "the house"}
+
+
+# ---- reading a chore with the AI ------------------------------------------
+
+PLANNER = """You are Burst, a personal party agent who knows everyone's taste. Your host gives you one chore. The only thing you
+can make is a festive web page: a big sign with a picture under it, a few decorations around it, and one small gift on a
+screen for each person. Turn the chore into a short plan.
+
+Reply with one JSON object and nothing else:
+{"sign": "the words on the sign, at most 28 characters",
+ "picture": "one of: %s",
+ "decorations": [{"what": "one decoration in a short plain phrase, at most 10 words", "person": the number of the person it is for, or 0}],
+ "gifts": [{"person": 1, "kind": "cake, cookie or pet", "like": "one of that person's likes, copied word for word"}],
+ "words": "one or two friendly sentences the host can send with the page, at most 200 characters"}
+
+- 3 or 4 decorations. Put in something for as many of the people as you can, from what they like.
+- A gift must fit its owner. A cake is for a birthday. A pet must be an animal that person likes.
+- Never use anything a person wants kept away.
+- In "words", never invent a date, a time, a place or a link.
+- A page in memory of somebody who died is quiet and kind: no confetti, no jokes.
+- If the chore has nothing to do with such a page, reply {"cannot": "one short sentence that says why"}."""
+
+BUILDER = """You decorate one festive web page for your host. The page has a big sign near the middle and a picture under it.
+Add ONE decoration. The page must stay calm enough to read: the sign must never be covered, not even for a moment, so keep
+to the edges and the background, and stay light on the browser.
+
+Reply in exactly this shape and nothing else:
+
+NAME: a short plain name for the decoration, at most 8 words
+```html
+(the HTML, CSS and JavaScript for this one decoration; it is inserted just before </body>)
+```
+
+Rules for the code:
+- Self-contained. No external files, images, fonts or network requests. Use emoji, CSS, canvas or SVG.
+- Do not edit or delete anything that is already on the page.
+- At most 60 lines."""
+
+
+def ask_ai(system, words, timeout):
+    base, why = decorators.available()
+    if not base:
+        raise decorators.Unreachable(why)
+    reply = decorators.chat(base, {"model": decorators.MODEL, "stream": False, "think": False,
+                                   "options": {"num_predict": decorators.MAX_TOKENS},
+                                   "messages": [{"role": "system", "content": system}, {"role": "user", "content": words}]}, timeout)
+    return (reply.get("message") or {}).get("content") or ""
+
+
+def tidy(text, most):
+    return " ".join("".join(c for c in str(text or "") if c.isprintable() and c not in "<>").split())[:most].strip()
+
+
+def read_plan(answer, people=(), text=""):
+    """The AI's plan, checked by code: every part must be what was asked for, or the house plans instead."""
+    m = re.search(r"\{.*\}", answer, re.S)
+    p = json.loads(m.group(0)) if m else None
+    if not isinstance(p, dict):
+        raise ValueError("no plan in the answer")
+    if p.get("cannot"):
+        raise Cannot("I cannot do that one: " + tidy(p["cannot"], 160))
+
+    def person(x):
+        n = x.get("person")
+        return people[n - 1] if type(n) is int and 0 < n <= len(people) else None
+
+    sign, listed = tidy(p.get("sign"), 200), p.get("decorations")
+    if not 2 <= len(sign) <= room.SIGN_CHARS or not isinstance(listed, list):
+        raise ValueError("the plan has no usable sign or list")
+    away = {pic for a in [a for q in people for a in q["avoid"]] + [s["what"] for s in taste.said(text) if s["no"]] for pic in housekit.read(a)[0]}
+    ideas = []
+    for d in listed:
+        d = d if isinstance(d, dict) else {"what": d}
+        what, who = tidy(d["what"], 80) if isinstance(d.get("what"), str) else "", person(d)
+        if len(what) > 2 and not away & set(housekit.read(what)[0]):
+            ideas.append({"idea": what, "why": "", "for": who["name"] if who else "", "bold": 2 if who and who["style"] == "big" else 0})
+    if not ideas:
+        raise ValueError("the plan has no decorations")
+    chosen = [g for g in p.get("gifts") or [] if isinstance(g, dict) and person(g)] if isinstance(p.get("gifts"), list) else []
+    return {"sign": sign, "picture": p.get("picture") if p.get("picture") in list(room.PICTURES) else "party",
+            "ideas": ideas[:MOST], "words": tidy(p.get("words"), 220), "unknown": [],
+            "choices": {person(g)["name"]: [str(g.get("kind")), str(g.get("like"))] for g in chosen},
+            "by": "the AI (%s)" % decorators.MODEL}
+
+
+def ai_plan(text, people):
+    """The chore's own words go to the AI, and what the people in it like. The AI is not told whose taste it is unless
+    the host typed that name in the chore: anybody else on the list is "another guest". A wish goes as it was typed."""
+    words = "The chore, between the marks:\n<<<%s>>>\n" % text
+    for n, p in enumerate(people, 1):
+        typed = re.search(r"\b%s\b" % re.escape(p["name"]), text, re.I)
+        words += "Person %d (%s) likes: %s.%s%s\n" % (
+            n, p["name"] if typed else "another guest", "; ".join(x["what"] for x in p["likes"]) or "not known yet",
+            " Keep away: %s." % "; ".join(p["avoid"]) if p["avoid"] else "", " Always goes big." if p["style"] == "big" else "")
+    return read_plan(ask_ai(PLANNER % ", ".join(room.PICTURES), words, 60), people, text)
+
+
+def ai_decoration(c, idea, wrong, big=False):
+    words = "The sign says: <<<%s>>>. Already on the page: %s.\nThe decoration to add, in the host's words: <<<%s>>>\n" % (
+        c["sign"], "; ".join(d["idea"] for d in c["decos"]) or "nothing yet", idea)
+    if big and not wrong:
+        words += "The person it is for always goes big.\n"
+    if wrong:
+        words += ("Your last try broke the page: %s. The page was put back. Make it smaller, lighter and further from "
+                  "the sign this time.\n" % wrong)
+    deco = decorators.parse_reply(ask_ai(BUILDER, words, 75))
+    if not deco:
+        raise ValueError("no decoration in the answer")
+    return {"html": deco["html"], "by": "the AI (%s)" % decorators.MODEL}
+
+
+# ---- the steps ------------------------------------------------------------
+
+def heroes(text):
+    """The people the day is about: nobody, one, or two ("Mum and Dad's anniversary")."""
+    return [n for n in taste.name_in(text).split(" and ") if n]
+
+
+def look_at_cards(c, s, bench):
+    """Whose taste matters here? The people the chore names, or everyone it is for."""
+    book, wrote = None, ""
+    if c["slot"] == VISITOR:
+        book = taste.EXAMPLE
+    else:
+        wrote = taste.learn(c["text"])                     # "She loves tigers" goes on her card first
+    c["people"] = taste.people(c["text"], book)
+    for hero in reversed(heroes(c["text"])):
+        if not any(hero.lower() in (p["name"].lower(), p["who"].lower()) for p in c["people"]):
+            c["people"].insert(0, {"name": hero[:16], "who": "", "likes": [], "avoid": [], "style": "", "plays": ""})    # nothing known yet
+    c["people"], c["missed"] = c["people"][:gifts.MOST], [p["name"] for p in c["people"][gifts.MOST:]]
+    note = " ".join(taste.in_words(p) for p in c["people"] if p["likes"] or p["avoid"])
+    if c["slot"] == VISITOR:
+        note += " (Made-up people: the host’s own cards are closed to visitors.)"
+    elif not c["people"]:
+        # Nobody is named: the closest thing in the guest book, by meaning with Pinecone, gives one idea.
+        answer = guests.ask(c["text"])
+        near = next((r for r in answer["answers"] if r["wish"] and housekit.read(r["wish"])[0]), None)
+        if near:
+            c["people"] = [{"name": near["who"], "who": near["relation"], "avoid": [], "style": "", "plays": "", "near": True,
+                            "likes": [{"what": near["wish"], "told": False, "n": 1, "how": "brought it on " + guests.nice_day(near["day"])}]}]
+            note = "Nobody is named. The closest thing I remember is “%s”, from %s%s." % (
+                room.bare(near["wish"], 60), near["who"], " (found by meaning, with Pinecone)" if answer["by"] == "meaning" else "")
+    if wrote:
+        note = "I learned something new. %s. %s" % (wrote, note)
+    if c["missed"]:
+        note += " I can look after %d people in one chore, so %s must wait for the next one." % (gifts.MOST, room.joined(c["missed"]))
+    s["note"] = note.strip() or "No card fits this chore yet. Tell me what people like, and I remember it."
+    return "done"
+
+
+def make_list(c, s, bench):
+    p, why = None, ""
+    if c["slot"] == HOST:
+        try:
+            p = ai_plan(c["text"], c["people"])
+        except (decorators.Unreachable, ValueError) as e:
+            why = str(e) if isinstance(e, decorators.Unreachable) else "the AI sent no usable plan"
+    if not p:
+        p = house_plan(c["text"], c["people"])
+    c.update(sign=p["sign"], picture=p["picture"], words=p["words"], unknown=p["unknown"], choices=p["choices"], planner=p["by"])
+    c["steps"] += [{"k": "sign", "what": "Put up the sign “%s”" % p["sign"], "state": "todo", "note": ""}]
+    c["steps"] += [{"k": "deco", "what": "Add %s%s" % (i["idea"], ", for " + i["for"] if i["for"] else ""), "idea": i["idea"], "why": i["why"], "bold": i["bold"], "state": "todo", "note": "", "tries": 0}
+                   for i in p["ideas"]]
+    owners = [] if re.search(QUIET, c["text"].lower()) else [p["name"] for p in c["people"] if not p.get("near")]
+    if owners:
+        c["steps"] += [{"k": "gifts", "what": "Wrap a gift for " + room.joined(owners), "state": "todo", "note": ""}]
+    c["steps"] += [{"k": "look", "what": "Look at the whole page once more", "state": "todo", "note": ""},
+                   {"k": "pack", "what": "Keep the page, and put the Tree back", "state": "todo", "note": ""}]
+    s["note"] = "%d things to do, planned by %s.%s" % (len(c["steps"]) - 2, p["by"], " (The AI could not: %s.)" % why if why else "")
+    if p["unknown"]:
+        s["note"] += " The house has no picture for %s, so that has to wait for the AI." % room.joined(["“%s”" % u for u in p["unknown"]])
+    return "done"
+
+
+def put_on(html):
+    """One decoration goes on the Tree's page."""
+    payload = base64.b64encode(json.dumps({"html": html, "files": [], "shell": ""}).encode()).decode()
+    code, out = turn.tree_exec("echo %s | base64 -d > /tmp/deco.json && python3 /home/sprite/tree/tools/apply.py /tmp/deco.json" % payload)
+    if code != 0 or "inserted" not in out:
+        raise HeldUp("a decoration could not be put on the page")
+
+
+def set_up(c, bench):
+    """The Tree has the sign and every part that passed so far. After a rewind, or in a new run, they go on again."""
+    if bench["ready"]:
+        return
+    if bench["dirty"]:
+        take_back(c, bench)
+    bench["dirty"] = True
+    if not turn.write_sign(c["sign"], room.PICTURES[c["picture"]]):
+        raise HeldUp("the sign could not be put up")
+    for d in c["decos"]:
+        put_on(d["html"])
+    bench["ready"] = True
+
+
+def take_back(c, bench, reason=""):
+    """The whole Tree goes back in time. With a reason, it is a step's own mistake, and the screens show it."""
+    state = bench["state"]
+    note = {"id": round(time.time(), 1), "rewinding": True, "checkpoint": state["base_checkpoint"], "reason": reason}
+    if reason:
+        c["rewinds"].append(note)
+        save(c)
+    back, secs, tries = turn.rewind(state)
+    bench["ready"] = False
+    bench["dirty"] = not back
+    if back:
+        turn.settled(state, secs)
+        state["chore"] = c["id"]                       # the chore goes on
+        state["last_restore_s"] = secs
+    note.update(rewinding=False, restored=back, restore_s=secs, tries=tries, fingerprint=state["base_hash"] if back else "")
+    if reason:
+        save(c)
+    if not back:
+        raise HeldUp("the Tree could not be put back yet")
+
+
+def look(c):
+    """The real check, in a real browser. A page that could not be looked at says nothing, so it is not judged."""
+    os.makedirs(shelf(), exist_ok=True)
+    for again in (False, True):
+        if not turn.wake_tree():
+            raise HeldUp("the Tree does not answer")
+        seen = turn.run_check(shelf(c["id"] + ".jpg"), c["sign"])       # a full path: chore photos are never in /shots/
+        if not turn.undecided(seen):
+            return seen
+    if seen.get("reason") == "the check could not run" or (seen.get("metrics") or {}).get("status") in (None, 0, 502, 503, 504) \
+            and seen.get("reason") != "the page froze":
+        raise HeldUp("the page could not be checked")
+    return seen
+
+
+def passed(seen):
+    m = seen.get("metrics") or {}
+    letters = (m.get("sign") or {}).get("seen")
+    return "Checked: %s%s." % ("%d%% of the sign shows" % round(letters * 100) if letters is not None else "the page is fine",
+                               ", %d frames a second" % m["fps"] if m.get("fps") else "")
+
+
+def put_up_sign(c, s, bench):
+    set_up(c, bench)
+    seen = look(c)
+    if not seen["ok"]:
+        take_back(c, bench, seen["reason"])
+        raise Cannot("The sign “%s” does not fit on the page (%s). Give me the chore again with shorter words." % (c["sign"], seen["reason"]))
+    s["note"] = passed(seen)
+    return "done"
+
+
+def decorate(c, s, bench):
+    wrong = s.get("wrong", "")
+    while s["tries"] < TRIES:
+        made, by = None, "the house"
+        if c["slot"] == HOST:
+            try:
+                made = ai_decoration(c, s["idea"], wrong, s["bold"] > 0)
+                by = made["by"]
+            except (decorators.Unreachable, ValueError):
+                pass
+        if not made:       # the house builds it: as big as the words ask, then smaller after every mistake
+            made = housekit.wish_decoration(s["idea"], {"hits": 1, "round": 0}, bolder=s["bold"] - 2 * s["tries"], label=False,
+                                           beside=[d.get("move") for d in c["decos"]])
+        set_up(c, bench)
+        put_on(made["html"])
+        seen = look(c)
+        if seen["ok"]:
+            c["decos"].append({"idea": s["idea"], "html": made["html"], "by": by, "move": (made.get("kit") or {}).get("move", "")})
+            s["by"] = by
+            s["note"] = ("%s, built by %s" % (s["why"][:1].upper() + s["why"][1:], by) if s["why"] else "Built by %s" % by) + ". " + passed(seen)
+            if s["tries"]:
+                s["note"] += " It took %d tries: before that, %s." % (s["tries"] + 1, wrong)
+            return "done"
+        wrong = s["wrong"] = seen["reason"]
+        s["tries"] += 1
+        s["note"] = "Try %d broke the page: %s. Going back in time." % (s["tries"], wrong)
+        take_back(c, bench, wrong)
+        told(c)
+        if s["tries"] < TRIES and time.time() - bench["began"] > LONGEST:
+            raise Later()                  # the tries so far are written down: three slow ones never outlast the turn
+    s["note"] = "Left out: it broke the page %d times (%s)." % (TRIES, wrong)
+    return "left"
+
+
+def wrap_gifts(c, s, bench):
+    """One gift for each person, from their own card. Then the boxes go on the page, and the page is checked like after
+    any other step. The gifts stay wrapped even if the page has no room for the boxes."""
+    none = []
+    if not c["gifts"]:
+        stars, birthday = [n.lower() for n in heroes(c["text"])], bool(re.search(BIRTHDAY, c["text"].lower()))
+        for p in [p for p in c["people"] if not p.get("near")]:
+            cake = birthday and (p["name"].lower() in stars or p["who"].lower() in stars)
+            for g in (gifts.pick(p, cake, c["choices"].get(p["name"])), gifts.pick(p, cake), gifts.pick(dict(p, likes=[]))):
+                if g and gifts.right_owner(g, p):          # a gift that does not fit is never wrapped: the next one is tried
+                    c["gifts"].append(gifts.wrap(g, c["slot"], c["id"]))
+                    break
+            else:
+                none.append(p["name"])
+    if not c["gifts"]:
+        s["note"] = "%s: no cake and no cookies, so I wrapped nothing." % room.joined(none)
+        return "done"
+    set_up(c, bench)
+    boxes = gifts.boxes(c["gifts"])
+    put_on(boxes)
+    seen = look(c)
+    s["note"] = " ".join("%s gets %s." % (g["name"], g["what"]) for g in c["gifts"]) + " Each one was checked against its owner’s card."
+    if seen["ok"]:
+        c["decos"].append({"idea": "the gift boxes", "html": boxes, "by": "the house", "boxes": True})
+    else:
+        take_back(c, bench, seen["reason"])
+        s["note"] += " The boxes did not fit on the page, so only the links have them."
+    return "done"
+
+
+def look_again(c, s, bench):
+    while True:
+        set_up(c, bench)
+        seen = look(c)
+        if seen["ok"]:
+            s["note"] = passed(seen) + " Photo taken."
+            return "done"
+        if not c["decos"]:
+            raise HeldUp("the page did not pass its last look")
+        last = c["decos"].pop()                       # together they are too much: the last one comes off again
+        for d in c["steps"]:
+            if last.get("boxes") and d["k"] == "gifts":
+                d["note"] += " The boxes came off the page again: with everything on, %s." % seen["reason"]
+            if d.get("idea") == last["idea"]:
+                d["state"], d["note"] = "left", "Taken off again: with everything on, %s." % seen["reason"]
+        take_back(c, bench, seen["reason"])
+
+
+def pack(c, s, bench):
+    set_up(c, bench)
+    code, page = turn.tree_exec("cat " + turn.SITE + "/index.html")
+    if code != 0 or 'id="sign"' not in page or len(page) > 600000:
+        raise HeldUp("the finished page could not be read")
+    with open(shelf(c["id"] + ".html"), "w", encoding="utf-8") as f:
+        f.write(page)
+    take_back(c, bench)
+    s["note"] = "Its files match the clean copy again: fingerprint %s." % str(bench["state"]["base_hash"])[:8]
+    return "done"
+
+
+STEPS = {"cards": look_at_cards, "plan": make_list, "sign": put_up_sign, "deco": decorate, "gifts": wrap_gifts, "look": look_again, "pack": pack}
+
+
+# ---- one run of the worker (turn.py --chore, or the quarter-hour turn) ----
+
+def told(c):
+    """Between two steps: may the chore go on?"""
+    if told_to_stop(c):
+        raise Stopped()
+    if party_first():
+        raise PartyFirst()
+
+
+def due():
+    """True when the host has a chore that should be worked on now. The quarter-hour turn asks this."""
+    c = live(HOST)
+    return bool(c) and c["due"] <= time.time()
+
+
+def private():
+    """The host's chore whose work is on the Tree right now, or "". Its page is the host's until it is finished:
+    the web server shows the live page only to somebody who knows this name."""
+    cid = str(turn.load_state().get("chore") or "")
+    return cid if cid.startswith("h-") else ""
+
+
+def clean_tree():
+    """A chore starts from the clean Tree. A round that is on the page ends, with no winner, and its page is kept."""
+    state = turn.load_state()
+    if state.get("party"):
+        turn.undress(state)
+    else:
+        turn.reset_round("round ended early: a chore to do")
+    state = turn.load_state()
+    if not state.get("base_checkpoint") and not turn.make_base(state):
+        raise HeldUp("the Tree has no clean copy yet")
+    if state.get("stuck"):
+        raise HeldUp("the Tree could not be put back yet")
+    return state
+
+
+def work(slot):
+    """Does as much of the chore as one run may, and writes every step down. Holds the turn's lock throughout."""
+    c = load(slot)
+    if not c or c["status"] not in LIVE or c["due"] > time.time():
+        print("no chore to do")
+        return 0
+    began, state, bench = time.time(), None, None
+    try:
+        told(c)
+        c.update(status="working", why="")
+        c.setdefault("started", began)
+        save(c)
+        state = clean_tree()
+        state["chore"] = c["id"]          # if this run is cut off, the next turn knows the Tree is not clean
+        turn.save_state(state)
+        bench = {"state": state, "ready": False, "dirty": False, "began": began}
+        while True:
+            s = next((s for s in c["steps"] if s["state"] in ("todo", "doing")), None)
+            if not s:
+                c["status"] = "done"
+                break
+            told(c)
+            if time.time() - began > LONGEST:
+                break                     # enough for one run: the next one goes on from here
+            s["state"], t = "doing", time.time()
+            save(c)
+            s["state"] = STEPS[s["k"]](c, s, bench)
+            s["secs"] = round(time.time() - t, 1)
+            save(c)
+    except Later:
+        pass
+    except Stopped:
+        c.update(status="stopped", why="You stopped it.")
+    except PartyFirst:
+        c.update(status="waiting" if slot == HOST else "stopped", why="A party comes first.")
+    except Cannot as no:
+        c.update(status="failed", why=str(no))
+    except HeldUp as held:
+        c["setbacks"] += 1
+        c.update(status="waiting" if c["setbacks"] < SETBACKS else "failed", why="Held up: %s." % held)
+    except Exception as e:
+        print("chore: %s" % type(e).__name__)        # the message may hold the chore's own words: only its kind is logged
+        c["setbacks"] += 1
+        c.update(status="waiting" if c["setbacks"] < SETBACKS else "failed", why="Held up: something went wrong on the Keeper.")
+    if state:
+        if bench and bench["dirty"]:
+            back = turn.rewind(state)[0]
+            state["stuck"] = not back
+        if not state.get("stuck"):
+            state.pop("chore", None)          # until the Tree is clean, the public page does not show it (private)
+    c["secs"] = round(c["secs"] + time.time() - began, 1)
+    if c["status"] not in LIVE:
+        c["finished"] = time.time()
+        for s in c["steps"]:
+            if s["state"] == "doing":
+                s["state"] = "todo"
+        if c["status"] == "done":
+            c["report"] = report(c)
+            write(shelf(c["id"] + ".json"), c)
+            clear_out(slot)
+            if state:
+                # The public hit list says that a chore was done, never what it was about.
+                state["events"].append({"t": turn.now(), "kind": "note", "round": state["round"], "hit": state["hits"],
+                                        "name": "%s: done, with %d decorations, %d gifts and %d rewinds" % (
+                                            "a chore for the host" if slot == HOST else "a visitor's chore", len(put_up(c)), len(c["gifts"]), len(c["rewinds"])),
+                                        "by": "the keeper", "ok": True, "reason": "", "metrics": {}, "shot": ""})
+        else:
+            for end in (".jpg", ".html"):
+                gone(shelf(c["id"] + end))
+            gifts.forget(keep=lambda g: g["chore"] != c["id"])
+            c["gifts"] = []
+    if state:
+        turn.save_state(state)
+    save(c)
+    print("CHORE %s: %d of %d steps, %d rewinds, %.0f s" % (
+        c["status"], sum(1 for s in c["steps"] if s["state"] not in ("todo", "doing")), len(c["steps"]), len(c["rewinds"]), c["secs"]))
+    return 0
+
+
+def clear_out(slot):
+    """Only the newest finished chores are kept. A visitor's chores never push out one of the host's."""
+    mine = sorted((f for f in os.listdir(shelf()) if f.startswith("h-" if slot == HOST else "v-") and f.endswith(".json")),
+                  key=lambda f: os.path.getmtime(shelf(f)))
+    for old in mine[:-KEEP[slot]]:
+        for end in (".json", ".jpg", ".html"):
+            gone(shelf(old[:-5] + end))
+    gifts.forget(keep=lambda g: g["id"][0] != ("h" if slot == HOST else "v") or record(g["chore"]))
+
+
+# ---- what the screens say ---------------------------------------------------
+
+def spell(secs):
+    secs = max(1, round(secs))
+    return "%d s" % secs if secs < 60 else "%d min %d s" % divmod(secs, 60)
+
+
+def put_up(c):
+    """The decorations that are on the finished page, without the gift boxes."""
+    return [d for d in c["decos"] if not d.get("boxes")]
+
+
+def report(c):
+    """What was done, in plain words. Made by code from the ticked steps, never by the AI."""
+    n = len(put_up(c))
+    say = ["Done in %s." % spell(c["secs"]),
+           "“%s” is ready%s, and a real browser checked every step." % (c["sign"], " with %d %s" % (n, "decoration" if n == 1 else "decorations") if n else "")]
+    if c["gifts"]:
+        say.append("I wrapped a gift for %s%s." % (room.joined([g["name"] for g in c["gifts"]]), ": send each person their own link" if c["slot"] == HOST else ""))
+    for s in c["steps"]:
+        if s.get("tries") and s["state"] == "done":
+            say.append("“%s” broke the page %s (%s), so I took the whole computer back in time and made it smaller."
+                       % (s["idea"], "once" if s["tries"] == 1 else "twice", s["wrong"]))
+        elif s["state"] == "left":
+            say.append("I left out “%s”: it kept breaking the page." % s["idea"])
+    if c.get("missed"):
+        say.append("There were too many people for one chore: nothing yet for %s." % room.joined(c["missed"]))
+    if c.get("unknown"):
+        say.append("I could not make %s without the AI." % room.joined(["“%s”" % u for u in c["unknown"]]))
+    say.append("The page is kept below. The live page is clean again.")
+    return " ".join(say)
+
+
+def view(slot):
+    """The chore as its own screen shows it: the host's only to the host, a visitor's to anyone."""
+    c = load(slot)
+    if not c:
+        return None
+    rewind = None
+    if c["rewinds"]:
+        r = c["rewinds"][-1]
+        since = time.time() - r["id"]
+        if (r["rewinding"] and since < room.REWIND_LONGEST and c["status"] == "working") or \
+                (not r["rewinding"] and since - (r.get("restore_s") or 0) < room.REWIND_SHOWN):
+            rewind = dict(r, since=round(max(0, since), 1), undid=0, shot="", chore=True)
+    done = c["status"] == "done" and os.path.isfile(shelf(c["id"] + ".html"))
+    return {"id": c["id"], "text": c["text"], "status": c["status"], "why": c["why"], "due": c["due"], "sign": c["sign"],
+            "steps": [{"what": s["what"], "state": s["state"], "note": s["note"]} for s in c["steps"]],
+            "report": c.get("report", ""), "words": c.get("words") or ("%s! Here is a page made for you." % c["sign"].rstrip("!") if c["sign"] else ""),
+            "gifts": [{"name": g["name"], "what": g["what"], "url": "/gift/" + g["id"], "opened": gifts.opened(g["id"])} for g in c["gifts"]] if done else [],
+            "page": "/chore/" + c["id"] if done else "", "rewind": rewind, "rewinds": len(c["rewinds"]),
+            "finished": c.get("finished", 0), "stopping": c["status"] in LIVE and told_to_stop(c)}
+
+
+def finished_page(cid):
+    """The finished page itself, as it was on the Tree. It is only ever shown in the sandbox."""
+    if re.fullmatch(ID, cid or "") and os.path.isfile(shelf(cid + ".html")) and record(cid):
+        return open(shelf(cid + ".html"), "rb").read()
+    return None

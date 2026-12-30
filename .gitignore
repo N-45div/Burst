@@ -3,5 +3,7 @@
 .env.*
 *.token
 __pycache__/
+# What a test leaves when it runs on your own computer: a guest book and a host link of its own.
+keeper/data/
 # Private working notes. Never commit these.
 *.private.md

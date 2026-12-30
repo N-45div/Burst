@@ -279,7 +279,7 @@ def remember_moment(m, space=PEOPLE):
     """Save one moment of a party: who came and what they brought. Returns 1 when saved. Never raises."""
     if not base() or not clear(space):
         return 0
-    text = "%s%s%s came to the party \"%s\" on %s and asked for: %s. The AI built: %s. It %s." % (
+    text = "%s%s%s came to the party \"%s\" on %s and asked for: %s. Burst built: %s. It %s." % (
         m["who"], " (" + m["relation"] + ")" if m.get("relation") else "", " from " + m["city"] if m.get("city") else "",
         m["party"], m["day"], m["wish"], m.get("built", ""), "held" if m.get("held") else "burst the page")
     # The id is random: a guest's name is in the moment's own fields, which the wipe takes, and never in its id.

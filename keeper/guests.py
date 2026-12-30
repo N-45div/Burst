@@ -9,8 +9,9 @@ and the grandchildren and neighbours' children who visit. The screen does the re
 out loud and kindly, so nobody has to be asked "do you know who I am?".
 
 What it asks for: a first name, what the guest says they are ("granddaughter", "neighbour"),
-a city, and what they asked for. Nothing else. It never asks for a family name, an address, a photo
-or anything about anyone's health. It keeps the first word of the name and a town it could find,
+a city, and what they asked for. It also keeps what the host says a person likes or does not like: the taste
+cards (taste.py) are made from this book. It never asks for a family name, an address, a photo or anything
+about anyone's health. It keeps the first word of the name and a town it could find,
 but it cannot check everything people type. The host can wipe all of it with one button.
 
 Exact facts (who came, when) come from this file. Questions by meaning ("who brought

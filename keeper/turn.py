@@ -168,6 +168,7 @@ def settled(state, secs):
     for e in state["events"]:
         if e.pop("rewinding", None):
             e["restored"], e["restore_s"], e["fingerprint"] = True, secs, state.get("base_hash")
+    state.pop("chore", None)          # and nothing of a chore is on it
 
 
 def make_base(state):
@@ -281,7 +282,7 @@ def forget_people():
                     os.remove(os.path.join(folder, f))
                 except OSError:
                     pass
-    if (party_round(state) or state.get("party")) and state.get("base_checkpoint") and not party_is_on():
+    if (party_round(state) or state.get("party") or state.get("stuck")) and state.get("base_checkpoint") and not party_is_on():
         # The guests' decorations, or the party's own sign, are still on the live page. The Christmas tree
         # comes back, and the old page is not kept.
         party = state.pop("party", None)
@@ -352,12 +353,13 @@ def party_is_on():
 def reset_round(reason):
     """End the round early and hang a fresh piñata. Used when a party starts."""
     state = load_state()
-    if not state.get("base_checkpoint") or (state["hits"] == 0 and not state.get("stuck")):
+    if not state.get("base_checkpoint") or (state["hits"] == 0 and not state.get("stuck") and not state.get("pending")):
         print("the tree is already clean")
         return 0
-    kept = "" if state.get("stuck") else keep_page(state)
+    kept = "" if state.get("stuck") or state.get("pending") else keep_page(state)
     back, secs, tries = rewind(state)
     state["stuck"] = not back
+    state.pop("pending", None)          # a hit that was cut off is gone with the rest
     if back:
         settled(state, secs)
     state["events"].append({"t": now(), "kind": "note", "round": state["round"], "hit": state["hits"], "keep": kept,
@@ -379,6 +381,25 @@ s = re.sub(r'(<div id="tree"[^>]*>).*?(</div>)', lambda m: m.group(1) + d["emoji
 open(p, "w", encoding="utf-8").write(s)
 print("dressed")
 '''
+
+
+def write_sign(sign, emoji):
+    """Put these words on the Tree's sign, and this picture under it. True when it was written."""
+    script = base64.b64encode(DRESS.encode()).decode()
+    words = base64.b64encode(json.dumps({"sign": html.escape(sign), "emoji": emoji}).encode()).decode()
+    code, out = tree_exec("echo %s | base64 -d > /tmp/dress.py && python3 /tmp/dress.py %s" % (script, words))
+    return code == 0 and "dressed" in out
+
+
+def write_chore(cid):
+    """Put the decorations of a finished chore on the page too. True when all of them went on."""
+    import chore
+    try:
+        for d in (chore.record(cid) or {})["decos"]:
+            chore.put_on(d["html"])
+        return True
+    except (KeyError, chore.HeldUp):
+        return False
 
 
 def undress(state, why="the party is over"):
@@ -404,8 +425,9 @@ def undress(state, why="the party is over"):
     return back
 
 
-def dress(sign, emoji):
-    """A party gets its own page: the host's words on the sign. That page becomes the party's clean start."""
+def dress(sign, emoji, cid=None):
+    """A party gets its own page: the host's words on the sign. That page becomes the party's clean start.
+    With the name of a finished chore, its decorations are on it from the start."""
     state = load_state()
     if state.get("party"):
         undress(state, "a new party started")
@@ -416,10 +438,7 @@ def dress(sign, emoji):
         print("the tree is not clean, so it cannot be dressed")
         return 1
     home = (state["base_checkpoint"], state["base_hash"])
-    script = base64.b64encode(DRESS.encode()).decode()
-    words = base64.b64encode(json.dumps({"sign": html.escape(sign), "emoji": emoji}).encode()).decode()
-    code, out = tree_exec("echo %s | base64 -d > /tmp/dress.py && python3 /tmp/dress.py %s" % (script, words))
-    dressed = code == 0 and "dressed" in out
+    dressed = write_sign(sign, emoji) and (not cid or write_chore(cid))
     # The new sign must pass the same check as any turn. A sign the check cannot read would burst every hit.
     os.makedirs(SHOTS, exist_ok=True)
     seen = run_check("dress.jpg", sign) if dressed else {"ok": False, "reason": "the page could not be changed"}
@@ -428,7 +447,7 @@ def dress(sign, emoji):
     except OSError:
         pass
     if not seen["ok"] or not make_base(state):
-        print("could not dress the tree (%s): %s" % (seen.get("reason") or "its checkpoint could not be proven", out[-200:]))
+        print("could not dress the tree (%s)" % (seen.get("reason") or "its checkpoint could not be proven"))
         state["base_checkpoint"], state["base_hash"] = home
         state["stuck"] = not rewind(state)[0]
         save_state(state)
@@ -733,6 +752,15 @@ def turn(wish=None, player=None, city=None, visitor=False):
     return 0
 
 
+def chore_cut_off():
+    """This process holds the lock, so no chore is being done now. If the score says one is, it was cut off and
+    left its work on the Tree: the Tree counts as not clean, and is rewound before anything else."""
+    state = load_state()
+    if state.get("chore") and not state.get("stuck"):          # its name stays until the Tree is clean: chore.private()
+        state["stuck"] = True
+        save_state(state)
+
+
 HELD = []          # the lock this process holds, while it runs its turn
 
 
@@ -816,7 +844,9 @@ if __name__ == "__main__":
     ap.add_argument("--reset", metavar="REASON")
     ap.add_argument("--dress", metavar="SIGN")
     ap.add_argument("--emoji", default="\U0001F384")
+    ap.add_argument("--with-chore", metavar="ID", help="with --dress: start from the page of this finished chore")
     ap.add_argument("--undress", action="store_true")
+    ap.add_argument("--chore", choices=["host", "visitor"], help="work on the chore the host, or a visitor, gave")
     ap.add_argument("--forget", action="store_true", help="take the guests out of the hit list (the host's wipe)")
     ap.add_argument("--newbase", metavar="PAGE", help="a new clean page for the Tree, from this file")
     ap.add_argument("--why", default="the page got a new look")
@@ -828,7 +858,7 @@ if __name__ == "__main__":
     if args.visitor and args.visitor not in housekit.IDEAS:
         print("that is not one of the house's ideas")
         sys.exit(2)
-    lone = not (args.wish or args.visitor or args.reset or args.dress or args.undress or args.newbase or args.forget)
+    lone = not (args.wish or args.visitor or args.reset or args.dress or args.undress or args.newbase or args.forget or args.chore)
     got = take_lock()
     while not got and not lone and waited < 240:
         time.sleep(2)
@@ -838,6 +868,7 @@ if __name__ == "__main__":
         print("another turn is running")
         sys.exit(0 if lone else 1)       # only the AI playing alone may skip its turn quietly
     try:
+        chore_cut_off()
         if not (args.wish or args.forget) and forget_owed() and not party_is_on():
             # A wipe of the hit list that was cut off is finished first: by any turn while no party is on. The
             # turns that open a room run before it opens, so a new party never starts with a wipe still owed.
@@ -845,7 +876,7 @@ if __name__ == "__main__":
         if args.reset:
             sys.exit(reset_round(args.reset))
         if args.dress:
-            sys.exit(dress(args.dress, args.emoji))
+            sys.exit(dress(args.dress, args.emoji, args.with_chore))
         if args.undress:
             sys.exit(0 if undress(load_state()) else 1)
         if args.forget:
@@ -854,6 +885,10 @@ if __name__ == "__main__":
             sys.exit(new_base(args.newbase, args.why))
         if args.visitor:
             sys.exit(turn(args.visitor, "A visitor", visitor=True))
+        if args.chore or lone:
+            import chore                  # only now: it reads this same file again as a module
+            if args.chore or (chore.due() and not party_is_on()):
+                sys.exit(chore.work(args.chore or "host"))      # a chore that was left, or is due, comes before playing alone
         sys.exit(turn(args.wish, args.player, args.city))
     finally:
         let_go()

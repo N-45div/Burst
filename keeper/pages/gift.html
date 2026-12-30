@@ -1,0 +1,82 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>A gift for you</title>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link href="/look.css" rel="stylesheet">
+<style>
+body{text-align:center}
+main{min-height:calc(100vh - 46px);min-height:calc(100svh - 46px);width:100%;overflow-x:clip;box-sizing:border-box;padding:20px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+h1{font-size:clamp(30px,7vw,52px)} #why{max-width:30em;color:var(--muted);margin:0} #tip{font-weight:800;color:var(--sun);min-height:1.4em;margin:0}
+#it{position:relative;width:min(62vw,300px,46vh);height:min(62vw,300px,46vh);padding:0;border:0;background:none;color:inherit;cursor:pointer;touch-action:manipulation;display:flex;align-items:center;justify-content:center}
+#it:focus-visible{outline:4px solid var(--sky);outline-offset:8px;border-radius:30px}
+#it.giant{width:min(80vw,420px,54vh);height:min(80vw,420px,54vh)}
+.main{font-size:min(50vw,240px,37vh);line-height:1} .giant .main{font-size:min(66vw,340px,44vh)}
+.top{position:absolute;font-size:min(17vw,84px,13vh);line-height:1} .giant .top{font-size:min(23vw,120px,16vh)}
+.cake .top{top:2%} .cookie .top{top:50%;left:50%;transform:translate(-50%,-50%)}
+.bite{position:absolute;width:38%;height:38%;border-radius:50%;background:var(--ground)}
+#air{position:fixed;inset:0;overflow:hidden;pointer-events:none}
+.bit{position:absolute;font-size:26px;pointer-events:none;transition:transform 1.1s cubic-bezier(.1,.7,.3,1),opacity 1.1s}
+@media (prefers-reduced-motion:no-preference){
+.box .main{animation:wob 1.6s ease-in-out infinite} .shake .main{animation:shk .12s linear infinite} .hop .main{animation:hop .5s ease-out} .pet:not(.hop) .main{animation:breathe 2.4s ease-in-out infinite}}
+@keyframes wob{0%,80%,100%{transform:none}86%{transform:rotate(-7deg)}93%{transform:rotate(7deg)}}
+@keyframes shk{from{transform:rotate(-6deg) scale(1.06)}to{transform:rotate(6deg) scale(1.1)}}
+@keyframes hop{40%{transform:translateY(-22%) rotate(-6deg)}70%{transform:translateY(4%)}}
+@keyframes breathe{50%{transform:scale(1.04)}}
+footer{padding:0 12px 14px;font-size:14px;color:var(--muted)}
+</style></head><body>
+<div id="air" aria-hidden="true"></div>
+<main><h1 id="head"></h1><button id="it" class="box" type="button"><span class="main" aria-hidden="true">🎁</span></button>
+<p id="tip" role="status" aria-live="polite">Tap the box</p><p id="why"></p></main>
+<footer>Wrapped by <a href="/">Burst</a>, a party agent with everyone's taste</footer>
+<script src="/sound.js"></script>
+<script>
+// One gift. Every word on it comes from the Keeper and is only ever written as text.
+const G = __GIFT__;
+const $ = id => document.getElementById(id), it = $('it');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let open = false, n = 0;
+$('head').textContent = 'For ' + G.name;
+it.setAttribute('aria-label', 'A wrapped gift for ' + G.name + '. Press to open it');
+function fly(what, many) {
+  const r = it.getBoundingClientRect();
+  for (let i = 0; i < (calm ? 0 : many); i++) {
+    const b = document.createElement('span'), a = Math.random() * 6.283, d = 120 + Math.random() * Math.min(innerWidth, 700) * .5;
+    b.className = 'bit'; b.textContent = what[i % what.length];
+    b.style.left = r.left + r.width / 2 + 'px'; b.style.top = r.top + r.height / 2 + 'px';
+    $('air').appendChild(b); b.getBoundingClientRect();
+    b.style.transform = 'translate(' + Math.cos(a) * d + 'px,' + Math.sin(a) * d + 'px) rotate(' + a * 90 + 'deg)'; b.style.opacity = 0;
+    setTimeout(() => b.remove(), 1200);
+  }
+}
+function span(cls, text) { const s = document.createElement('span'); s.className = cls; s.textContent = text; s.setAttribute('aria-hidden', 'true'); return s; }
+function show() {
+  n = 0; it.className = G.kind + (G.big ? ' giant' : ''); it.textContent = '';
+  it.appendChild(span('main', G.kind === 'cake' ? '🎂' : G.kind === 'cookie' ? '🍪' : G.picture));
+  if (G.kind !== 'pet' && G.picture && G.picture !== '🎂' && G.picture !== '🍪') it.appendChild(span('top', G.picture));
+  $('tip').textContent = {cake: 'Tap to blow out the candles', cookie: 'Tap to take a bite', pet: 'It is yours now. Tap to stroke it'}[G.kind];
+  it.setAttribute('aria-label', G.what + '. ' + $('tip').textContent);
+}
+function noise(name) { try { sound(name); } catch (e) { /* no sound on this phone */ } }
+it.onclick = () => {
+  if (!open) {
+    open = true; it.classList.add('shake'); $('tip').textContent = 'It is going to burst...'; noise('hit');
+    fetch('/api/gift/open', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: G.id})}).catch(() => {});
+    setTimeout(() => { noise('burst'); fly(['🎉', '✨', '🎊', G.picture || '🍪'], G.big ? 60 : 36); show(); $('head').textContent = G.name + ', it is ' + G.what + '!'; $('why').textContent = G.why; }, calm ? 100 : 900);
+    return;
+  }
+  if (it.classList.contains('shake')) return;
+  n++;
+  if (G.kind === 'pet') {
+    it.classList.remove('hop'); void it.offsetWidth; it.classList.add('hop'); fly(['💖'], 6);
+    $('tip').textContent = n === 1 ? 'It likes you!' : n + ' strokes. ' + (n < 10 ? 'More, please!' : 'Best friends for ever.');
+  } else if (G.kind === 'cake') {
+    fly(['💨', '✨'], 14); $('tip').textContent = n === 1 ? 'Blown out! Make a wish.' : 'Your wish is safe with me. Now eat some cake.';
+    if (n === 2) fly(['🍰'], 12);
+  } else {
+    const spots = [[76, 0], [-10, 52], [66, 66], [-6, -6], [30, 72], [32, -14], [30, 30]];
+    if (n > spots.length) { show(); return; }
+    const b = span('bite', ''); b.style.left = spots[n - 1][0] + '%'; b.style.top = spots[n - 1][1] + '%';
+    it.appendChild(b); fly(['🟤'], 5);
+    $('tip').textContent = n === spots.length ? 'All gone! Tap to bake another one' : ['Yum!', 'Crunch!', 'Mmm!'][n % 3];
+  }
+};
+</script></body></html>

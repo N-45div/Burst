@@ -7,6 +7,7 @@
 /host    the host's screen (the host signs in with WorkOS, or uses the secret link)
 /auth/   the host's WorkOS sign-in and sign-out (see signin.py)
 /tree/   the live piñata, passed through from the private Tree Sprite
+/chore/  a page that a chore got ready, for anyone the host sends its link to (see chore.py)
 
 The voice (see voice.py) is only for the host screen (/api/host/say) and for the guest whose turn it is
 (/api/listen). Nothing on the public show page can make Deepgram work.
@@ -23,13 +24,16 @@ import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import chore
 import decorators
+import gifts
 import guests
 import housekit
 import memory
 import room
 import samples
 import signin
+import taste
 import turn
 import visitors
 import voice
@@ -42,7 +46,9 @@ KEEPS = os.path.join(DATA, "keeps")
 PAGES = os.path.join(HERE, "pages")
 PICS = os.path.join(DATA, "pics")      # pictures the Keeper's own tests take of real screens, with made-up guests
 # The pictures on the public page, what each one shows, and whose work it is.
-PICTURES = [("party-voice.jpg", "Deepgram", "The big screen greets each guest out loud, says each wish and how it ended, with a big caption for anyone who cannot hear it."),
+PICTURES = [("host-chore.jpg", "Burst at work", "The host's own screen, in the middle of a chore. Every step is ticked by the real check, and the live page fills up beside it."),
+            ("gift.jpg", "The gifts", "Each guest opens their own on a phone: tap the box and it bursts. Ben always goes big, so this cookie is a giant one."),
+            ("party-voice.jpg", "Deepgram", "The big screen greets each guest out loud, says each wish and how it ended, with a big caption for anyone who cannot hear it."),
             ("phone-mic.jpg", "Deepgram", "On their turn, a guest who finds a phone keyboard hard can say the wish. The words come back to check before sending."),
             ("book-meaning.jpg", "Pinecone", "The guest book remembers who came and what they brought. The host asks it in plain words, and Pinecone finds the answer by meaning."),
             ("rewind.jpg", "Fly.io Sprites", "After a burst, the Tree Sprite goes back to its checkpoint in seconds, and its files are checked against the clean copy.")]
@@ -58,9 +64,10 @@ main{max-width:1100px;margin:0 auto;padding:20px}
 .stat b{display:block;font-family:'Fredoka',sans-serif;font-size:40px;color:var(--sun)} .stat span{font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 main h2{margin-top:28px;font-size:28px} main h2:first-child{margin-top:0}
 .playrow{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr);gap:16px;align-items:start}
-@media(max-width:820px){.playrow{grid-template-columns:minmax(0,1fr)}}
-#corner{display:flex;flex-direction:column;gap:12px}
-#corner .big{font-size:26px}
+.left{position:sticky;top:16px;display:flex;flex-direction:column;gap:16px;min-width:0} #knows .taste small{margin-right:6px}
+@media(max-width:820px){.playrow{grid-template-columns:minmax(0,1fr)} .left{display:contents} .side{order:1} #knows{order:2}}
+#corner,.side{display:flex;flex-direction:column;gap:12px} .side{gap:16px;min-width:0}
+#corner .big,#chores .big{font-size:26px} #chores .ideas{margin:12px 0} #chores .ideas button{border-radius:18px;padding:10px 14px;text-align:left;line-height:1.3}
 .ideas{display:flex;flex-wrap:wrap;gap:8px}
 .ideas button{border-radius:999px;min-height:44px;padding:0 14px;font-size:15px}
 #vLast p{margin:0 0 6px}
@@ -144,7 +151,7 @@ def party_part():
     Keeper's own tests, with made-up guests), whose work each part is, and the voice, as samples made once."""
     # The big screen gets a whole row, so its words can be read; the phone and the rest share the next ones.
     figs = "".join('<figure%s><img loading="lazy" src="/pics/%s?v=%d" alt="%s"><figcaption><b>%s</b>%s</figcaption></figure>'
-                   % (' class="wide"' if name == "party-voice.jpg" else "", name, int(os.path.getmtime(os.path.join(PICS, name))),
+                   % (' class="wide"' if name in ("host-chore.jpg", "party-voice.jpg") else "", name, int(os.path.getmtime(os.path.join(PICS, name))),
                       html.escape(words), who, html.escape(words))
                    for name, who, words in PICTURES if os.path.isfile(os.path.join(PICS, name)))
     figs += ('<figure><figcaption><b>WorkOS</b>Only the host signs in, with WorkOS, to run the party and keep the guest book. '
@@ -229,23 +236,34 @@ def page(host=""):
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link href="/look.css" rel="stylesheet"><style>%s</style></head><body>
 <header><a class="brand" href="/">Burst</a>
-<p class="pitch"><b>A personal party host that remembers who came last time.</b> Friends in different places decorate one live page
-together, to celebrate anything. An AI agent on a Fly.io Sprite writes the code for each wish. Every wish adds <b>one more decoration</b>;
-nothing is ever removed. When the page finally breaks, it bursts, <b>whoever broke it wins the round</b>, and the whole computer goes back in time.</p>
+<p class="pitch"><b>Burst is a personal party agent that knows everyone's taste.</b> Give it one chore. Alone, it gets a live
+page ready with something for each guest, and wraps the right cake, cookie or pet for the right person. When a step breaks the page,
+its whole computer goes back in time. Then friends join by phone, and <b>whoever bursts the page wins</b>.</p>
 %s
-<p class="links"><a href="#corner">Try it</a><a href="#party">See a party</a><a href="https://github.com/N-45div/Burst" rel="noopener">Source</a></p></header>
+<p class="links"><a href="#chores">Give it a chore</a><a href="#corner">Burst the page</a><a href="#party">See a party</a><a href="https://github.com/N-45div/Burst" rel="noopener">Source</a></p></header>
 <main>
 <h2>The page, live</h2>
 <div class="playrow">
-<div class="stage"><span class="live"><i></i>LIVE</span><iframe id="live" src="/tree/" sandbox="allow-scripts" title="the live page being decorated"></iframe></div>
+<div class="left"><div class="stage"><span class="live"><i></i>LIVE</span><iframe id="live" src="/tree/" sandbox="allow-scripts" title="the live page being decorated"></iframe></div>
+<div class="card" id="knows"><small>I keep a taste card for everyone. These three people are made up:</small><ul class="tastes" id="tastes"></ul></div></div>
+<div class="side">
+<section class="card" id="chores">
+<div class="label">Give it a chore</div>
+<div class="say"><span id="face"></span><div class="big" id="cStatus" aria-live="polite">Hi, I am Burst. Pick a chore for me!</div></div>
+<div class="ideas chores" id="cPick">%s</div>
+<p class="err" id="cErr" role="alert"></p>
+<div id="cList"></div>
+<small>The host types any chore, about their own guests, and the AI plans it when it has allowance. A visitor's chore is about made-up people, and is always planned and built by the house, so it costs nothing. The gifts are on a screen: nothing is bought.</small>
+</section>
 <section class="card" id="corner" aria-live="polite">
-<div class="label">No room code? Play alone</div>
+<div class="label">Or be the one who breaks it</div>
 <div class="big" id="vStatus">Pick a decoration. Try to cover the sign!</div>
 <div class="ideas" id="vIdeas"></div>
 <p class="err" id="vErr"></p>
 <div id="vLast"></div>
 <small>A visitor's hit is built by the house from its own party box, never by the AI, so it costs nothing. The same real check decides if the page bursts.</small>
 </section>
+</div>
 </div>
 <div class="stats">
 <div class="stat"><b id="sRound">%d</b><span>round</span></div>
@@ -264,14 +282,14 @@ nothing is ever removed. When the page finally breaks, it bursts, <b>whoever bro
 <div class="scroll"><table id="rows"><tr><th>When (UTC)</th><th>Round</th><th>Hit</th><th>Decoration</th><th>By</th><th>Result</th></tr>%s</table></div>
 </main>
 <footer>%s Two Fly.io Sprites. One gets wrecked, one keeps the score. Nothing on this page calls a model or Deepgram.</footer>
-<script src="/rewind.js"></script>
+<script src="/rewind.js"></script><script src="/chore.js"></script>
 <script>%s</script>
-</body></html>""" % (CSS, aside, s["round"], s["hits"], s["record"], s["bursts"], e(restore), s["bursts"], party_part(), cards, rows, e(note),
-                     SHOW_JS.replace("__IDEAS__", json.dumps(housekit.IDEAS)).replace("__SAID__", json.dumps(samples.LINES)))
+</body></html>""" % (CSS, aside, "".join('<button class="quiet" type="button" data-n="%d">%s</button>' % (n, e(t)) for n, t in enumerate(chore.SAMPLES)), s["round"], s["hits"], s["record"], s["bursts"], e(restore), s["bursts"], party_part(), cards, rows, e(note),
+                     SHOW_JS.replace("__IDEAS__", json.dumps(housekit.IDEAS)).replace("__SAID__", json.dumps(samples.LINES)).replace("__TASTES__", json.dumps(taste.cards(taste.EXAMPLE))))
 
 
-PITCH = ("A personal party host that remembers who came last time. Friends in different places decorate one live page; "
-         "an AI agent on a Fly.io Sprite writes the code, and when the page breaks, the whole computer goes back in time.")
+PITCH = ("A personal party agent that knows everyone's taste. Give it one chore: it gets your party page ready alone, wraps the right "
+         "cake, cookie or pet for each person, and rewinds its whole computer when it breaks something. On Fly.io Sprites.")
 
 SHOW_JS = r"""
 const IDEAS = __IDEAS__;
@@ -313,6 +331,35 @@ $('vIdeas').onclick = async e => {
   } catch (err) { $('vErr').textContent = 'The page lost its connection. Try again.'; }
   sending = false; tick();
 };
+// A chore: one press, then Burst works through its own list, alone. The list is the Keeper's, step by step.
+let choreMine = '', choreOn = '';
+$('face').innerHTML = burstFace('idle');
+$('tastes').innerHTML = tasteHtml(__TASTES__, false);
+$('cPick').onclick = async e => {
+  const b = e.target.closest('button'); if (!b || sending) return;
+  sending = true; $('cErr').textContent = '';
+  try {
+    const r = await fetch('/api/chore', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({n: +b.dataset.n})});
+    if (!r.ok) $('cErr').textContent = ((await r.json().catch(() => ({}))).error) || 'That did not work.';
+  } catch (err) { $('cErr').textContent = 'The page lost its connection. Try again.'; }
+  sending = false; tick();
+};
+function drawChore(v) {
+  const c = v.chore, on = choreLive(c);
+  // A stranger's finished chore stays as an example of what one looks like. After your own, what came out of it is above the buttons.
+  choreInto($('cList'), c, false);
+  if (on) choreMine = c.id;
+  $('chores').classList.toggle('after', !!c && !on && c.id === choreMine);
+  $('cStatus').textContent = v.party ? 'A party is on. Chores wait.' : v.chore_host ? 'I am doing a chore for my host right now.' : on ? (c.rewind && c.rewind.rewinding ? 'Oops, I broke it. One moment...' : 'I am working. You can just watch.') : c && c.status === 'done' ? 'Done! Open the gifts, or give me another chore.' : 'Hi, I am Burst. Pick a chore for me!';
+  const mood = v.chore_host ? 'busy' : choreMood(c);
+  if ($('face').dataset.mood !== mood) { $('face').dataset.mood = mood; $('face').innerHTML = burstFace(mood); }
+  $('cPick').hidden = on;
+  $('cPick').querySelectorAll('button').forEach(b => { b.disabled = !!(v.party || v.chore_host || v.status === 'working'); });
+  if (choreBack(c)) return false;                  // the page is on its way back: look at it when it is there
+  const mark = choreMark(c) + ':' + v.chore_host + v.closed, moved = choreOn && mark !== choreOn;
+  choreOn = mark;
+  return moved;
+}
 function drawLast(l) {
   const box = $('vLast');
   if (l.kind === 'burst') {
@@ -354,7 +401,8 @@ async function tick() {
   try { v = await (await fetch('/api/show')).json(); } catch (e) { return; }
   $('sRound').textContent = v.round; $('sHits').textContent = v.hits; $('sRecord').textContent = v.record; $('sBursts').textContent = v.bursts;
   $('sRewind').textContent = v.last_restore_s ? Number(v.last_restore_s).toFixed(1) + ' s' : 'none yet';
-  drawRewind(document.querySelector('.stage'), v.rewind);
+  drawRewind(document.querySelector('.stage'), v.chore && v.chore.rewind || v.rewind);
+  if (drawChore(v)) look = true;
   if (!seenOnce && v.burst && !(v.last && Date.now() / 1000 - v.last.t < 120)) drawBurst(v.burst);
   if (v.last && v.last.t !== lastT) {
     lastT = v.last.t;
@@ -362,10 +410,11 @@ async function tick() {
     if (seenOnce) { deal(); look = true; }
   }
   const working = v.status === 'working' && v.building, full = v.left_today === 0;
-  $('vStatus').textContent = v.party ? 'A party is on. Watch it live.' : working ? 'The house is building “' + v.building.idea + '”...'
+  const chores = v.chore_host || choreLive(v.chore);
+  $('vStatus').textContent = v.party ? 'A party is on. Watch it live.' : chores ? 'It is doing a chore. Your turn comes after.' : working ? 'The house is building “' + v.building.idea + '”...'
     : full ? 'That is all the visitor hits for today. They start again at midnight UTC.'
     : v.wait ? 'Next hit in ' + v.wait + ' s' : 'Pick a decoration. Try to cover the sign!';
-  $('vIdeas').querySelectorAll('button').forEach(b => { b.disabled = !!(v.party || working || v.wait || full); });
+  $('vIdeas').querySelectorAll('button').forEach(b => { b.disabled = !!(v.party || chores || working || v.wait || full); });
   // A burst is counted before its rewind is done. "stuck" and "rewinding" are part of the score here, so the
   // page looks once when the burst is counted (the album), and once more when the rewind has ended: the
   // live page too if the Tree is clean, only the album if the rewind did not work.
@@ -376,6 +425,19 @@ async function tick() {
 }
 deal(); tick(); setInterval(tick, 2000);
 """
+
+
+# The page a chore got ready, for the people the host sends it to. The page is made for a 1280 by 720 screen: this
+# shows exactly that picture, shrunk to fit any phone. The page itself stays in the sandbox.
+CHORE_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>A page made for you</title>
+<style>html,body{margin:0;height:100%;background:#14122B;overflow:hidden} #all{position:fixed;inset:0;overflow:hidden}
+iframe{position:absolute;left:50%;top:50%;width:1280px;height:720px;border:0;transform-origin:0 0}
+a{position:fixed;right:12px;bottom:10px;font:700 14px system-ui,sans-serif;color:#C4C1E6;text-decoration:none}</style></head><body>
+<div id="all"><iframe id="p" src="/chore/__ID__/page" sandbox="allow-scripts" title="a page made for you"></iframe></div><a href="/">Made with Burst</a>
+<script>function fit(){var a=document.getElementById('all'),s=Math.min(a.clientWidth/1280,a.clientHeight/720);
+document.getElementById('p').style.transform='scale('+s+') translate(-50%,-50%)'}addEventListener('resize',fit);fit()</script>
+</body></html>"""
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -413,8 +475,13 @@ def tree_page(path):
 # and looks again by itself every 3 s, a few times.
 WAKING = """<!doctype html><meta charset="utf-8"><body style="margin:0;height:100vh;display:grid;place-items:center;
 background:#241B5C;color:#fff;font:700 44px system-ui,sans-serif"><p>__WORDS__</p>
-<script>var n = +(new URLSearchParams(location.search).get('w') || 0);
-if (n < 6) setTimeout(function () { location.replace('?w=' + (n + 1)); }, 3000);</script></body>"""
+<script>var q = new URLSearchParams(location.search), n = +(q.get('w') || 0);
+if (n < 6) setTimeout(function () { q.set('w', n + 1); location.replace('?' + q); }, 3000);</script></body>"""
+
+# What everybody else sees while Burst works on the host's own chore: a guest's name may be on the page.
+CLOSED = """<!doctype html><meta charset="utf-8"><body style="margin:0;height:100vh;display:grid;place-content:center;text-align:center;
+background:#241B5C;color:#fff;font:700 44px system-ui,sans-serif"><p style="font-size:150px;margin:0">&#127873;</p>
+<p style="margin:0">Burst is wrapping something<br>for its host. No peeking!</p></body>"""
 
 
 def public_state():
@@ -501,9 +568,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, open(os.path.join(PAGES, path[1:] + ".html"), "rb").read(), "text/html; charset=utf-8")
         if path == "/look.css":
             return self.send(200, open(os.path.join(PAGES, "look.css"), "rb").read(), "text/css; charset=utf-8")
-        if path in ("/qr.js", "/sound.js", "/rewind.js"):
+        if path in ("/qr.js", "/sound.js", "/rewind.js", "/chore.js"):
             return self.send(200, open(os.path.join(PAGES, path[1:]), "rb").read(), "text/javascript; charset=utf-8")
         if path.startswith("/tree/"):
+            theirs = chore.private()           # the host's chore is on the page: only a screen that knows its name sees it
+            if theirs and urllib.parse.parse_qs(self.path.partition("?")[2]).get("chore") != [theirs]:
+                return self.send(200, CLOSED.encode(), "text/html; charset=utf-8", sandbox=True)
             return self.send(*tree_page(path[6:]), sandbox=True)
         if path.startswith("/keep/"):
             # A page that survived its round, kept for the people who built it. Shown in the same sandbox as the live page.
@@ -511,13 +581,29 @@ class Handler(BaseHTTPRequestHandler):
             full = os.path.join(KEEPS, name + ".html")
             if re.fullmatch(r"r\d{3,6}", name) and os.path.isfile(full):
                 return self.send(200, open(full, "rb").read(), "text/html; charset=utf-8", sandbox=True)
+        if path.startswith("/chore/"):
+            # A finished chore's page. Its name cannot be guessed, so only people with the link find it.
+            name, _, part = path[7:].partition("/")
+            page_html = chore.finished_page(name)
+            if page_html and part == "page":
+                return self.send(200, page_html, "text/html; charset=utf-8", sandbox=True)
+            if page_html and part == "photo" and os.path.isfile(chore.shelf(name + ".jpg")):
+                return self.send(200, open(chore.shelf(name + ".jpg"), "rb").read(), "image/jpeg")
+            if page_html and not part:
+                return self.send(200, CHORE_PAGE.replace("__ID__", name).encode(), "text/html; charset=utf-8")
+        if path.startswith("/gift/"):
+            gift = gifts.load(path[6:])            # its name cannot be guessed: only the person with the link finds it
+            if gift:
+                safe = json.dumps({k: gift[k] for k in ("id", "name", "kind", "what", "picture", "big", "why")}).replace("<", "\\u003c").replace(">", "\\u003e")
+                body = open(os.path.join(PAGES, "gift.html"), encoding="utf-8").read().replace("__GIFT__", safe)
+                return self.send(200, body.encode(), "text/html; charset=utf-8")
         if path == "/api/room":
             view = room.view(self.headers.get("X-Burst-Token", ""))
             return self.json(200, view) if view else self.json(401, {"error": "You are not in a room."})
         if path == "/api/host/room":
             if not host_ok(self):
                 return not_host(self)
-            return self.json(200, dict(room.host_view(), signed_in=signin.signed_in(self)))
+            return self.json(200, dict(room.host_view(), signed_in=signin.signed_in(self), chore=chore.view(chore.HOST)))
         if path in ("/auth/login", "/auth/callback"):
             q = urllib.parse.parse_qs(self.path.partition("?")[2])
             one = lambda k: (q.get(k) or [""])[0]
@@ -624,6 +710,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/hit":
                 visitors.hit(body.get("idea"))
                 return self.json(200, {"ok": True})
+            if path == "/api/gift/open":
+                return self.json(200 if gifts.open_it(str(body.get("id") or "")) else 404, {"ok": True})
+            if path == "/api/chore":
+                chore.ask_sample(body.get("n"), caller_of(self))
+                return self.json(200, {"ok": True})
             if path == "/api/wish":
                 room.wish(self.headers.get("X-Burst-Token", ""), body.get("wish"))
                 return self.json(200, {"ok": True})
@@ -660,6 +751,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 return self.wfile.write(body)
+            if path in ("/api/host/chore", "/api/host/chore/stop"):
+                if not host_ok(self):
+                    return not_host(self)
+                if path.endswith("stop"):
+                    chore.stop()
+                else:
+                    chore.ask(body.get("text"), body.get("when"), body.get("tz"))
+                return self.json(200, {"chore": chore.view(chore.HOST)})
+            if path == "/api/host/taste":
+                if not host_ok(self):
+                    return not_host(self)
+                if body.get("drop"):
+                    taste.unlearn(str(body.get("who") or ""), str(body.get("drop")))
+                elif not taste.learn(str(body.get("text") or "")[:300]):
+                    return self.json(409, {"error": "Say it like this: Ben loves penguins. Or: Maya does not like clowns."})
+                return self.json(200, {"tastes": taste.cards()[:60]})
             if path in ("/api/host/ask", "/api/host/forget"):
                 if not host_ok(self):
                     return not_host(self)
@@ -668,6 +775,8 @@ class Handler(BaseHTTPRequestHandler):
                 if room.current():
                     # The guests in the room are in the middle of their turns: the party ends first.
                     return self.json(409, {"error": "Close the room first, then wipe."})
+                if chore.due():
+                    return self.json(409, {"error": "I am in the middle of your chore. Stop it first, then wipe."})
                 with guests.book_lock():              # also against a test setting the book aside right now
                     # While a test has the real book set aside, only that test may wipe: the host's wipe
                     # would empty the test's copy and leave the real guests in place.
@@ -679,6 +788,7 @@ class Handler(BaseHTTPRequestHandler):
                     memory.owe(space)                 # written down with the book's own wipe: a crash after this loses nothing
                     if not owner:
                         turn.owe_forget()             # the same for the public hit list
+                        chore.forget()                # a chore may name people: its list and its pages go too
                     count = guests.forget_all(heal_first=False)
                 # The room and the public hit list forget the guests first, then the slower Pinecone copy.
                 # A test wipes only test guests, so the real hit list is left alone then.
@@ -689,11 +799,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not host_ok(self):
                     return not_host(self)
                 if path.endswith("open"):
-                    room.open_room(body.get("sign"), body.get("picture"), body.get("tz"))
+                    room.open_room(body.get("sign"), body.get("picture"), body.get("tz"), body.get("chore"))
                 else:
                     {"close": room.close_room, "skip": room.skip}[path.rsplit("/", 1)[1]]()
                 return self.json(200, room.host_view())
-        except (room.Refused, visitors.Refused) as no:
+        except (room.Refused, visitors.Refused, chore.Refused) as no:
             return self.json(409, {"error": str(no)})
         self.json(404, {"error": "not found"})
 
@@ -707,4 +817,5 @@ if __name__ == "__main__":
     signin.heal()           # or the real sign-in settings
     room.recover()          # a turn that was cut off by a restart has nobody left to finish it
     room.forget_again()     # and a wipe of the hit list that was cut off is done now
+    chore.recover()         # a chore that was cut off goes on from its last ticked step
     ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()

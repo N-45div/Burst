@@ -57,6 +57,7 @@ button.quiet.wide{font-family:inherit;font-size:17px;min-height:52px}
 <section id="game" hidden>
   <div id="sub"></div>
   <div class="card" id="statusBox" role="status" aria-live="polite"><h1 class="big" id="status">...</h1><p id="statusHelp" hidden></p></div>
+  <a class="card" id="gift" target="_blank" rel="noopener" hidden>🎁 <b>I wrapped something for you.</b> Tap to open it.</a>
   <div id="peekBox"></div>
   <button class="quiet" id="peek" type="button">Hide the live page</button>
 
@@ -286,6 +287,8 @@ function drawLast(l) {
 }
 
 function draw(v) {
+  $('gift').hidden = !/^\/gift\/[\w-]{16,26}$/.test(v.gift || '');
+  if (!$('gift').hidden && $('gift').getAttribute('href') !== v.gift) $('gift').href = v.gift;
   $('door').hidden = true; $('game').hidden = false;
   const wasStuck = stuck;
   building = v.status === 'working'; stuck = !!v.stuck;
