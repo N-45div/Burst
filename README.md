@@ -175,7 +175,7 @@ Only the host screen (signed in, or opened with the host's secret link) can make
 | `keeper/taste.py` | The taste cards: what each person likes, from the guest book and from the host's own words |
 | `keeper/gifts.py`, `keeper/pages/gift.html` | The gifts: the right cake, cookie or pet for each person, each with its own page |
 | `keeper/real.py`, `keeper/pages/real.js` | "Make it real": real shops from the map, the host's limit and yes, and a payment that is only a test |
-| `keeper/decorators.py` | Asks the AI for one decoration (the page only, never a shell), through the Ollama connector |
+| `keeper/decorators.py` | Asks the AI for one decoration (the page only, never a shell), through a connector: Grok when it is connected, else Ollama |
 | `keeper/housekit.py` | The house's party box: builds a wish with no AI, when the AI cannot be reached |
 | `keeper/check.py` | The check, in a real headless browser |
 | `keeper/room.py`, `keeper/pages/` | The party room, the phone page and the host screen |

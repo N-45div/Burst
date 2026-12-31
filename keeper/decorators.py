@@ -4,7 +4,7 @@ A decoration is a dict:
   {"name": "...", "by": "...", "html": "...", "files": [...], "shell": ""}
 (The AI's decorations never carry a shell command. Only the self-test uses one, to prove the rewind.)
 
-The real game asks an AI model, through the Sprite's Ollama connector.
+The real game asks an AI model through one of the Sprite's connectors: Grok when it is connected, else Ollama.
 When the AI cannot be reached (no connector, no allowance left, no answer), the house
 builds the decoration from its own party box (housekit.py), and the result says so.
 """
@@ -35,14 +35,18 @@ LONE_SLACK = 300                      # the 15-minute turns start a few seconds 
 COUNTING = threading.Lock()
 
 # ---------------------------------------------------------------------------
-# The AI. It is reached through the Sprite's Ollama connector. The API key lives
-# in Fly's gateway. It is never on this Sprite, and this code sends no key.
+# The AI. It is reached through a connector of the Sprite. The API key lives in Fly's
+# gateway. It is never on this Sprite, and this code sends no key.
 # ---------------------------------------------------------------------------
 
-GATEWAY_LIST = "http://sprite.internal/v1/gateway/list?provider=ollama"
-# glm-5.4 was chosen on 26 Dec after real rounds with three big models: it made the
+GATEWAY_LIST = "http://sprite.internal/v1/gateway/list"
+# Grok has no connector of its own on Fly, so it comes through the one for custom APIs. It is used when it is there.
+GROK = "grok-4.7"
+# On Ollama, glm-5.4 was chosen on 26 Dec after real rounds with three big models: it made the
 # richest pages and the longest rounds, at about 3 US cents a turn.
-MODEL = os.environ.get("BURST_MODEL", "glm-5.4")
+OLLAMA = "glm-5.4"
+CHOSEN = os.environ.get("BURST_MODEL", "")      # a model named by hand: "grok..." goes to Grok, any other name to Ollama
+MODEL = CHOSEN or OLLAMA                        # the model in use. available() sets it to the one that is connected
 # Big models think before they answer, and the thinking counts as tokens.
 # At 4,000 a late-round answer was cut off half way, so the limit is generous.
 MAX_TOKENS = 16000
@@ -67,17 +71,44 @@ Rules for the code:
 - At most 60 lines."""
 
 
-def ollama_base():
-    """The gateway address of the Ollama connection this Sprite may use, or None."""
+def connected():
+    """(gateway address, model) of the AI this Sprite may use, or (None, MODEL) when there is none."""
     try:
         with urllib.request.urlopen(GATEWAY_LIST, timeout=10) as r:
             data = json.load(r)
     except Exception:
-        return None
+        return None, MODEL
+    found = {}
     for c in data.get("connections") or []:
-        if c.get("provider") == "ollama" and c.get("gateway_base_url"):
-            return c["gateway_base_url"].rstrip("/")
-    return None
+        if not c.get("gateway_base_url"):
+            continue
+        if c.get("provider") == "ollama":
+            found["ollama"] = c["gateway_base_url"].rstrip("/")
+        elif c.get("provider") == "custom_api" and re.search(r"grok|\bx\.ai\b", json.dumps(c).lower()):
+            found["grok"] = c["gateway_base_url"].rstrip("/")
+    if found.get("grok") and (not CHOSEN or CHOSEN.startswith("grok")):
+        return found["grok"], CHOSEN or GROK
+    if found.get("ollama") and not CHOSEN.startswith("grok"):
+        return found["ollama"], CHOSEN or OLLAMA
+    return None, MODEL
+
+
+def for_grok(request):
+    """The same question in Grok's own shape. Grok always thinks a little first, and its thinking counts as tokens.
+    "store" is off: Grok would keep what a guest typed for 30 days."""
+    return {"model": request["model"], "input": request["messages"], "store": False,
+            "max_output_tokens": max(4000, request["options"]["num_predict"]),
+            "reasoning": {"effort": "low" if request.get("think") is False else "medium"}}
+
+
+def from_grok(reply):
+    """Grok's answer in the shape the rest of Burst reads."""
+    said = [part.get("text") or "" for item in reply.get("output") or [] if item.get("type") == "message"
+            for part in item.get("content") or [] if part.get("type") == "output_text"]
+    usage = reply.get("usage") or {}
+    return {"message": {"content": "".join(said)}, "prompt_eval_count": usage.get("input_tokens"),
+            "eval_count": usage.get("output_tokens"),
+            "done_reason": (reply.get("incomplete_details") or {}).get("reason") or reply.get("status")}
 
 
 class Unreachable(Exception):
@@ -213,12 +244,13 @@ def lone_due():
 
 def available():
     """(gateway address, None) when the AI may be asked now, or (None, why not)."""
+    global MODEL
     if os.environ.get("BURST_DECORATOR") == "house":
         return None, "house decorations were asked for"
     why = resting()
     if why:
         return None, why
-    base = ollama_base()
+    base, MODEL = connected()
     return (base, None) if base else (None, "no AI connector is connected")
 
 
@@ -231,11 +263,15 @@ def chat(base, request, timeout):
             raise Unreachable(rest("the AI has used today's share of its allowance", max(1, (midnight - time.time()) / 60)))
         if not spend(add_calls=1):
             raise Unreachable(rest("the AI's count could not be written down", 30))
-    req = urllib.request.Request(base + "/api/chat", data=json.dumps(request).encode(),
-                                 headers={"Content-Type": "application/json"})
+    grok = str(request.get("model")).startswith("grok")
+    req = urllib.request.Request(base + ("/responses" if grok else "/api/chat"),
+                                 data=json.dumps(for_grok(request) if grok else request).encode(),
+                                 headers={"Content-Type": "application/json", "User-Agent": "party-page/1.0"})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             reply = json.load(r)
+        if grok:
+            reply = from_grok(reply)
         if allowance_out():                      # it answers again: the allowance was topped up
             with contextlib.suppress(OSError):
                 os.remove(REST)

@@ -87,6 +87,7 @@ button.quiet.wide{font-family:inherit;font-size:17px;min-height:52px}
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const said = w => '“' + esc(w) + (/[.!?…]\s*$/.test(w || '') ? '” ' : '”. ');   // a wish that already ends with a full stop gets no second one
 let token = localStorage.getItem('burst_token');
 let lastSeen = 0, peeking = localStorage.getItem('burst_peek') !== '0', seenOnce = false, wasMyTurn = false, building = false, stuck = false;
 soundButton($('mute'));
@@ -275,13 +276,12 @@ function drawLast(l) {
   const houseLine = l.house ? '<p><small>The AI is resting, so the house built this from its party box.</small></p>' : '';
   if (l.kind === 'burst')
     html = '<div class="big">BURST! ' + esc(l.player) + ' wins the round!</div>' +
-      '<p>' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. ' + maker + ' built ' + built + ' and ' + esc(l.reason) +
+      '<p>' + esc(l.player) + ' asked for ' + said(l.wish) + maker + ' built ' + built + ' and ' + esc(l.reason) +
       '. The page had survived ' + esc(l.survived) + (l.survived === 1 ? ' hit' : ' hits') + '.</p>' +
       (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page when it burst" onerror="this.remove()">' : '') +
       '<p><small>' + (l.restored === false ? 'The rewind did not work this time. The next turn tries again.' : 'The whole computer went back in time in ' + esc(l.restore_s) + ' s' + (l.undid ? ', with the ' + esc(l.undid) + ' files the party left in the attic' : '') + '. A fresh page is up.') + '</small></p>' + (/^r\d{3,6}$/.test(l.keep || '') ? '<p><a href="/keep/' + l.keep + '" target="_blank" rel="noopener" style="color:inherit;font-weight:800">Keep the page you built together</a></p>' : '') + houseLine + memoryLine(l.memory);
   else if (l.kind === 'hit')
-    html = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) +
-      '”. ' + maker + ' built ' + built + '.' + houseLine + memoryLine(l.memory);
+    html = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for ' + said(l.wish) + maker + ' built ' + built + '.' + houseLine + memoryLine(l.memory);
   else
     html = '<b>No hit.</b> ' + esc(l.why) + ' (' + esc(l.player) + ': “' + esc(l.wish) + '”)';
   put(box, html);

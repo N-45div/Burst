@@ -145,6 +145,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const said = w => '“' + esc(w) + (/[.!?…]\s*$/.test(w || '') ? '” ' : '”. ');   // a wish that already ends with a full stop gets no second one
 // The secret sits after the # in the address, so the browser never sends it as part of a page address.
 // It is taken out of the address bar at once: this screen is made to be shown on a TV or shared in a call.
 let key = '';
@@ -449,12 +450,11 @@ function drawLast(l) {
   // The burst is also said in the status card, which is on screen at every size.
   if (l.kind === 'burst') line.innerHTML = '<b>BURST! ' + esc(l.player) + ' wins the round!</b> ' + maker + ' built “' + esc(l.name) + '” and ' + esc(l.reason) + '.';
   if (l.kind === 'burst')
-    box.innerHTML = '<div class="big">BURST! ' + esc(l.player) + ' wins the round!</div><p>' + esc(l.player) + ' asked for “' + esc(l.wish) +
-      '”. ' + maker + ' built ' + built + ' and ' + esc(l.reason) + '. The page had survived ' + esc(l.survived) + (l.survived === 1 ? ' hit' : ' hits') + '.</p>' +
+    box.innerHTML = '<div class="big">BURST! ' + esc(l.player) + ' wins the round!</div><p>' + esc(l.player) + ' asked for ' + said(l.wish) + maker + ' built ' + built + ' and ' + esc(l.reason) + '. The page had survived ' + esc(l.survived) + (l.survived === 1 ? ' hit' : ' hits') + '.</p>' +
       (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page when it burst" onerror="this.remove()">' : '') +
       '<p><small>' + (l.restored === false ? 'The rewind did not work this time. The next turn tries again.' : 'The whole computer went back in time in ' + esc(l.restore_s) + ' s' + (l.undid ? ', with the ' + esc(l.undid) + ' files the party left in the attic' : '') + '.') + '</small></p>' + (/^r\d{3,6}$/.test(l.keep || '') ? '<p><a href="/keep/' + l.keep + '" target="_blank" rel="noopener" style="color:inherit;font-weight:800">Keep the page you built together</a></p>' : '') + houseLine + memoryLine(l.memory);
   else if (l.kind === 'hit')
-    line.innerHTML = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. ' + maker + ' built ' + built + '.' + houseLine + memoryLine(l.memory);
+    line.innerHTML = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for ' + said(l.wish) + maker + ' built ' + built + '.' + houseLine + memoryLine(l.memory);
   else line.innerHTML = '<b>No hit.</b> ' + esc(l.why);
 }
 
