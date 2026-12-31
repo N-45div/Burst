@@ -231,6 +231,14 @@ def ribbon(words, hit):
             'text-overflow:ellipsis;pointer-events:none">%s</div>' % (14 + 40 * (hit - 1), html.escape(words)))
 
 
+def named(wish, move):
+    """What the house calls its decoration: the wish, and how it moves when no word of the wish says so already.
+    "a rainbow of hearts, on parade", but only "falling snow" and "a giant snowman"."""
+    words = plain(wish)
+    says = any(lookup(w, MOVE_OF) == move for w in words) or move == "giant" and BIG & {s for w in words for s in stems(w)}
+    return wish if says else "%s, %s" % (wish, SAYS[move])
+
+
 def wish_decoration(wish, state, player=None, bolder=0, label=True, beside=None):
     """Build a friend's wish with no AI. The words are only ever used as text: they are never run as code.
 
@@ -251,7 +259,7 @@ def wish_decoration(wish, state, player=None, bolder=0, label=True, beside=None)
     if beside is not None:
         piece = piece.replace("left:50%", "left:18%").replace("calc(50% ", "calc(84% ")        # giant: at the left. spin: at the right
     short = wish[:60] + ("..." if len(wish) > 60 else "")
-    return {"name": "%s, %s" % (short, SAYS[move]), "by": "the house", "files": [], "shell": "",
+    return {"name": named(short, move), "by": "the house", "files": [], "shell": "",
             # the label says the wish only: the page is public, so a guest's name is never written on it
             "html": piece + ("\n" + ribbon(wish[:80], hit) if label else ""),
             "kit": {"move": move, "bold": bold, "pictures": len(pictures)}}

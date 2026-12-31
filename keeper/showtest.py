@@ -17,6 +17,8 @@ import decorators
 import housekit
 import room
 import turn
+import visitors
+import web
 
 BASE = "http://localhost:8080"
 OUT = "/tmp/phonetest"
@@ -62,6 +64,9 @@ def asked_at():
 
 
 def main():
+    if turn.party_is_on():
+        print("a party is on. Close the room first, then run the test.")
+        return 1
     os.makedirs(OUT, exist_ok=True)
     key = room.host_key()
     room.close_room()
@@ -87,6 +92,19 @@ def main():
     events = call("/state.json")[1].get("events", [])
     check("the public score never has a party sign's own words", events and not any(
         "text" in ((e.get("metrics") or {}).get("sign") or {}) for e in events), "%d turns" % len(events))
+
+    real_run, ran = room.run_turn, []
+    room.run_turn = lambda *a: ran.append(a)
+    try:
+        visitors.play("fireworks")
+        visitors.play("fireworks", True)
+    finally:
+        room.run_turn = real_run
+    guest = {"t": "2027-01-02T10:00:00Z", "player": "Ann", "wish": "a kite", "guest": True}
+    line = lambda *events: "No real party" in web.who_played(list(events))
+    check("the page says that no real party was played, until a real guest plays",
+          line(dict(guest, test=True)) and line(dict(guest, test=True), {"t": guest["t"], "kind": "note", "guest": True}) and not line(dict(guest, test=True), guest))
+    check("a real visitor's hit is not called a test, and ours is", ran == [("--visitor", "fireworks"), ("--visitor", "fireworks", "--test")], str(ran))
 
     before = asked_at()
     check("a made-up idea is refused", call("/api/hit", {"idea": "<script>alert(1)</script>"})[0] == 409)
@@ -118,6 +136,9 @@ def main():
         text = page.inner_text("#vLast")
         check("the stranger gets a result", "held" in text or "BURST" in text, "%s (%.0f s)" % (text[:70].replace("\n", " "), time.time() - started))
         mine = [e for e in turn.load_state()["events"] if e.get("player") == "A visitor"]
+        shown = [e for e in call("/state.json")[1]["events"] if e.get("wish")]
+        check("this test's own hit is marked as a test, in the score and on the public page", bool(mine) and mine[-1].get("test") is True
+              and shown[-1].get("player") == "a test visitor" and "A test visitor asked" in urllib.request.urlopen(BASE + "/", timeout=30).read().decode())
         check("the house built it, and the AI was not asked", bool(mine) and bool(mine[-1].get("fallback")) and "ai" not in mine[-1] and asked_at() == before)
 
         hits, burst = 1, "BURST" in text

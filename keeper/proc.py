@@ -11,7 +11,8 @@ def started(pid):
     this is not Linux."""
     try:
         with open("/proc/%d/stat" % pid) as f:
-            return f.read().rsplit(")", 1)[1].split()[19]     # field 22; the name in brackets may hold spaces
+            bits = f.read().rsplit(")", 1)[1].split()         # the name in brackets may hold spaces
+            return "" if bits[0] in "ZX" else bits[19]        # Z or X: dead, only its number is left. Else field 22
     except (OSError, IndexError, ValueError):
         return ""
 

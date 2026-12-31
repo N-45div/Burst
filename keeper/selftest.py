@@ -99,6 +99,9 @@ NASTY = [
 
 
 def main():
+    if turn.party_is_on():
+        print("a party is on. Close the room first, then run the test.")
+        return 1
     state = turn.load_state()
     base = state.get("base_checkpoint")
     if not base:

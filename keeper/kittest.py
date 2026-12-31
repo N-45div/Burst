@@ -34,6 +34,11 @@ def main():
     odd = housekit.wish_decoration("grandpa's old radio", {"hits": 0, "round": 1}, "Ada")
     check("a wish with no known word is still built", "<script>" in odd["html"] and "grandpa" in odd["name"] and odd["kit"]["pictures"] == 0)
 
+    say = {w: housekit.wish_decoration(w, {"hits": 0, "round": 1})["name"] for w in housekit.IDEAS + ["grandpa's old radio"]}
+    check("a name never says the same thing twice, and says how it moves when the wish does not",
+          all(say[w] == w for w in ("a giant snowman", "a huge cake", "falling snow", "balloons floating up", "fireworks")) and say["a rainbow of hearts"] == "a rainbow of hearts, on parade"
+          and say["grandpa's old radio"].startswith("grandpa's old radio, "), str(sorted(say.values()))[:300])
+
     nasty = "</div><script>alert(1)</script> '+alert(2)+' \"><img src=x onerror=alert(3)>"
     made = housekit.wish_decoration(nasty, {"hits": 2, "round": 7}, "<b>Eve</b>")
     body = made["html"]

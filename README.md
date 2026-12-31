@@ -1,14 +1,42 @@
 # Burst
 
-**A personal party agent that knows everyone's taste.** Give it one chore: "Get the page ready for Maya's birthday. Ben and Rose are coming too." It works alone. It looks at each person's taste card, writes its own to-do list, puts something for each of them on a live page, and wraps the right cake, cookie or pet for the right person. A real browser checks every step. When a step breaks the page, the whole computer goes back in time and Burst tries again, smaller.
+**A personal party agent that knows everyone's taste.** Give it one chore: "Get the page ready for Maya's birthday. Ben and Rose are coming too." It works alone. It looks at each person's taste card, writes its own to-do list, puts something for each of them on a live web page, and wraps a gift on the screen for each: the right cake, cookie or pet. A real browser checks the page after each thing it adds. When something breaks the page, the whole computer goes back in time and Burst tries again, smaller.
 
-Then your friends join from their phones and decorate the page together. When it finally breaks, it bursts, and **whoever broke it wins the round**.
+Then your friends join from their phones and take turns adding decorations. When too much of the sign is covered, or the page gets too slow, it bursts, and **whoever broke it wins the round**.
 
-**Judging alone?** Open the demo and press one of the three chores. It takes about half a minute, and you can open the gifts.
+Burst lives on two Fly.io Sprites and uses three Sprites connectors: Ollama, Pinecone and Deepgram. It is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) (26 Dec 2026 to 1 Jan 2027). [Why it needs Sprites](#why-this-needs-sprites).
 
-**Try it:** https://burst-keeper-bizim.sprites.app · **See a party:** [real screens and the voice](https://burst-keeper-bizim.sprites.app/#party) · **Source:** this repository
+![Burst in the middle of a chore, just after a mistake was taken back (a test, with made-up guests)](docs/host-chore.jpg)
 
-Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) hackathon (26 Dec 2026 to 1 Jan 2027). It is an agent that runs on two Fly.io Sprites and uses three Sprites connectors: Ollama, Pinecone and Deepgram.
+*The host's own screen, in the middle of a chore. A decoration hid the sign, so the whole computer went back to its checkpoint in 2.3 seconds. This is a test, and the guests are made up.*
+
+## Start here: two minutes, no sign-up
+
+Open **https://burst-keeper-bizim.sprites.app** and do these four things.
+
+1. **Give it a chore.** Press "Get the page ready for Maya's birthday". Watch it work alone for about half a minute.
+2. **Open the gifts.** Each one fits its owner's taste card. Then press "Make it real" on one: Burst finds real shops on the map, you set a limit and say yes, and a **test** payment goes through. Nothing is ordered.
+3. **Break the page.** Under "Or be the one who breaks it", keep adding decorations until they cover too much of the sign (less than 70% of its letters show). It usually takes 4 or 5. The page bursts, and the whole computer it runs on, a Fly.io Sprite, goes back to its checkpoint in about 3 seconds. A fingerprint of its files proves it.
+4. **See and hear a party.** Further down, look at the pictures under "What a party looks like", then press "Hear the big screen". The guest book (Pinecone) is only for the host, so here you see only its picture. The WorkOS sign-in is at [/host](https://burst-keeper-bizim.sprites.app/host): anyone can look, only the host gets in.
+
+Are the buttons grey? Right after your own press that is normal: wait a few seconds. If they stay grey, a party is on, or somebody else is using the page. The page says which. The album of bursts and the voice still work, and so do the last chore's gifts, unless a new chore is running.
+
+| What it uses | What for | Where in the code |
+|---|---|---|
+| **Fly.io Sprites** | Two. The **Tree** holds the party page, gets wrecked and goes back to a checkpoint. The **Keeper** runs the agent and checks the page. Neither one holds a partner key. | [turn.py](keeper/turn.py), [chore.py](keeper/chore.py) |
+| **Ollama** (connector) | The AI. It wrote decorations as code until its allowance ran out on 28 Dec. It is also built to plan the host's chores, but that part has only been tried with a pretend AI | [decorators.py](keeper/decorators.py), [chore.py](keeper/chore.py) |
+| **Pinecone** (connector) | The guest book answers by meaning: "who brought something cold?" finds the snowman | [memory.py](keeper/memory.py) |
+| **Deepgram** (connector) | The big screen speaks, with captions. A guest can say a wish instead of typing it | [voice.py](keeper/voice.py) |
+| **WorkOS** | Only the host signs in. No WorkOS secret is stored anywhere | [signin.py](keeper/signin.py) |
+
+**What is not real yet:**
+
+- **The public demo never asks an AI.** What you press there is always planned and built by Burst's own plain rules and hand-written pictures. The page calls that "the house". The check, the burst and the rewind are real.
+- **No real party has been played.** Every guest so far is made up and played by our own tests. The public page calls them "a test guest".
+- **The host's AI ran out of allowance on 28 Dec.** Before that it wrote the decorations as real code: in its first night alone it took 55 turns, and 8 of them broke the page. Chores were built later, so the AI's part in a chore has only been tried with a pretend AI. Until the allowance is back, the house does the host's work too, and the page says so.
+- **"Make it real" is a rehearsal.** The shops are real places on a map, but no shop is contacted. The payment goes to Burst's own practice till, not to a payment company.
+
+## How it is built
 
 ```text
 Phones, TV and public visitors
@@ -26,9 +54,7 @@ Phones, TV and public visitors
        Checkpoint restore
 ```
 
-> This README says what works today. The full notes, day by day, are in [PLAN.md](PLAN.md).
-
-The Keeper's page is public; the Tree it shows stays private, and the Keeper passes its page on. The public page shows what a party looks like (real screens, with made-up guests) and has a button to hear the big screen's voice. The host screen (`/host`) needs the host's WorkOS sign-in or the secret host link.
+The Keeper's page is public; the Tree it shows stays private, and the Keeper passes its page on. The host screen (`/host`) needs the host's WorkOS sign-in or the secret host link. This README says what works today. The notes, day by day, are in [PLAN.md](PLAN.md).
 
 ## Give it a chore
 
@@ -36,7 +62,7 @@ The host types a chore in plain words, for now or for tomorrow at 7 in the morni
 
 1. **It looks at the taste cards.** One small card for each person: what they like, what to keep away from them, and how they play ("goes big: broke the page 2 of 2 times"). Nothing on a card is guessed. It is counted from what the person brought to earlier parties, or it is what the host said. "She loves tigers" in a chore goes on Maya's card, and is still there next time. When a chore names nobody, Pinecone looks for the closest thing in the guest book by meaning.
 2. **It writes its own to-do list,** with something for each person it is about.
-3. **It does the list on the Tree,** one step at a time. Only the real check can tick a step, never the AI's word. If a decoration hides the sign or slows the page down, the whole Tree Sprite goes back to its checkpoint, the parts that passed go on again, and that one is tried again, smaller. After three tries it is left out, and the report says so.
+3. **It does the list on the Tree,** one step at a time. Only the real check can tick a decoration, never the AI's word. If a decoration hides the sign or slows the page down, the whole Tree Sprite goes back to its checkpoint, the parts that passed go on again, and that one is tried again, smaller. After three tries it is left out, and the report says so.
 4. **It wraps a gift for each person,** eight at most. A birthday gets a cake, somebody who loves an animal gets it as a pet, and everyone else gets a cookie of the thing they love. Each gift is checked against its owner's card before it is wrapped, and has its own secret link. You tap the box and it bursts open.
 5. **It reports back:** how long it took, what broke, what it left out. It keeps the finished page and puts the Tree back.
 
@@ -44,16 +70,16 @@ The host can send the page and the gifts, and sees who opened theirs. Or the hos
 
 A chore that is cut off goes on from its last ticked step, because the list is on the Keeper and nothing of it is only on the Tree. A party always comes first: the chore lets go, waits, and finishes afterwards.
 
-**What the AI does here.** When its allowance is there, the AI plans the chore, chooses the gifts (only from what is really on the card) and writes the code of each decoration, and hears why a try broke the page. Its allowance has been used up since 28 Dec, so today the house does all of that with plain rules, and every screen says so. The chore's own words go to the AI, and what the people in it like. Burst does not tell the AI whose taste it is, unless the host typed that name in the chore. A wish is sent as it was typed, so a name inside a wish goes with it.
+**What the AI does here.** When its allowance is there, the AI plans the chore, chooses the gifts (only from what is really on the card) and writes the code of each decoration, and hears why a try broke the page. Its allowance has been used up since 28 Dec, so today the house does all of that with plain rules, and the screens say so. Chores were built after that day: the AI's part in them has only been tried with a pretend AI. The chore's own words go to the AI, and what the people in it like. Burst does not tell the AI whose taste it is, unless the host typed that name in the chore. A wish is sent as it was typed, so a name inside a wish goes with it.
 
 **The gifts are on a screen.** Nothing is bought, and nothing is sent to anybody's house.
 
-**"Make it real" is a rehearsal of the next step.** Every gift has that button. Burst looks at the map of the person's own city, picks up to three real shops that could make it (small ones before chains), and writes what the host could say to them, with the foods to leave out ("Please, no nuts."). Anything on the card that it does not take for a food is shown to the host, not to the shop. When the chore has a warning about food in it, the host's own sentence is shown next to the words, understood or not, so a person checks it before anything goes to a shop. The host picks a shop, sets a limit, and says yes. Then a **test** payment goes through. Every screen of it says "Test: nothing is ordered", because that is true: no real money can move, no shop is contacted, and no order exists. The host can copy the words and ask the shop themselves.
+**"Make it real" is a rehearsal of the next step.** Every gift has that button. Burst looks at the map of the person's own city, picks up to three real shops that could make it (small ones before chains), and writes what the host could say to them, with the foods to leave out ("Please, no nuts."). Anything on the card that it does not take for a food is shown to the host, not to the shop. When Burst notices a warning about food in the chore, the host's own sentence is shown next to the words. It does not know every way to say it, so a person must check the words before anything goes to a shop. The host picks a shop, sets a limit, and says yes. Then a **test** payment goes through. Every screen of it says "Test: nothing is ordered", because that is true: no real money can move, no shop is contacted, and no order exists. The host can copy the words and ask the shop themselves.
 
 - The agent proposes, a person decides. Burst never picks the limit and never says yes.
 - The amount is the host's limit, not a price. It is in the money of that city (rupees in Pune, pounds in Leeds). The map knows no prices, and it does not know what a shop sells today.
 - The test payment runs through Burst's own practice till. For shops in India the code can also use Razorpay’s test mode, through Fly's connector for custom APIs, so the key would stay with Fly. It first asks Razorpay something that only a test key is refused, and it works with no other key. **That path has only been tried with a pretend Razorpay, not yet with a real test key.**
-- The map gets a spot rounded to about 10 km and the kind of shop, never a name or an address. Razorpay would get an amount and a random number.
+- The map gets a spot rounded to about 10 km and the kind of shop, never a name or an address. Burst would send Razorpay an amount, a random number and a line that says it is a test, but no name. Razorpay's own test page then asks whoever pays for a phone and an email. Those go to Razorpay, not to Burst.
 - Shops come from OpenStreetMap, © OpenStreetMap contributors, through the free Overpass service of private.coffee, with overpass-api.de as a backup. The answers are kept for 30 days, so one city is asked for once.
 - A visitor on the public page can try it for the made-up people. Those shops are real too, and nothing a visitor chooses is kept.
 
@@ -75,11 +101,11 @@ A chore that is cut off goes on from its last ticked step, because the list is o
 
 ## Why this needs Sprites
 
-- **Whole-computer rewind.** Every hit leaves some mess outside the page: scraps of wrapping paper, real files in the Tree's attic folder, more with every hit. Burst leaves these scraps on purpose, so there is always something outside the page to take back. Git could put the page back; a checkpoint puts the whole machine back (its files come back and its services start again). A fingerprint of the page's files and of the attic proves each rewind, and the burst card says how many files outside the page the rewind took away. The self-test also runs a command on the Tree that leaves a file outside the page's folder, and checks that the rewind takes it away. The AI itself only writes the page: it is never given a shell on the Tree. In the public score on 30 Dec, the last 49 of the 79 bursts so far were all restored and proven, in 3.0 s at the median (2.3 s fastest, 6.4 s slowest).
+- **Whole-computer rewind.** Every hit leaves some mess outside the page: scraps of wrapping paper, real files in the Tree's attic folder, more with every hit. Burst leaves these scraps on purpose, so there is always something outside the page to take back. Git could put the page back; a checkpoint puts the whole machine back (its files come back and its services start again). A fingerprint of the page's files and of the attic proves each rewind, and the burst card says how many files outside the page the rewind took away. The self-test also runs a command on the Tree that leaves a file outside the page's folder, and checks that the rewind takes it away. The AI itself only writes the page: it is never given a shell on the Tree. At 06:24 UTC on 31 Dec the public score held the last 50 of 112 bursts, the ones in our own tests too. It keeps only the newest entries, so the numbers move on. All 50 were restored, in 2.6 s at the median (2.3 s fastest, 3.7 s slowest). One of them, round 144, was not a fair burst: the Tree was only still waking up. Since 30 Dec a page that could not be loaded no longer counts.
 - **Two Sprites, no keys.** The *Tree* serves the page that gets wrecked. It has no keys, no connectors and no internet. The *Keeper* runs the agent and controls the Tree through four service grants (`sprite.exec`, `sprite.checkpoint`, `sprite.restore` and `http`). Neither Sprite holds a partner key or a Fly token; the Keeper keeps only its own host link and the hashes of sign-ins.
 - **Where AI-written code runs.** On the Tree, in a sandboxed frame in each viewer's browser, and in the check's browser on the Keeper. That browser may load the Tree's own address and nothing else. A page that asks any other address for a picture, a script or a new page **bursts**, because a viewer's browser would not refuse it. The self-test has a page that tries to leave, and proves it cannot and that it bursts.
 - **Connectors.** The model is reached through the Ollama connector, so the key never sits on a Sprite. The Pinecone memory and the Deepgram voice go through their connectors too, so no Sprite holds any of those keys.
-- **The host signs in with WorkOS, and no secret is on the Sprite for that either.** Guests never sign in. The host does, because the host screen controls the guest book. The Keeper uses WorkOS AuthKit with PKCE. Each sign-in makes a one-time random secret. The sign-in link carries only its hash; the browser keeps the secret in a short cookie, and the Keeper sends it to WorkOS once, when it trades the code. So no WorkOS client secret is needed: the Keeper holds the public Client ID and nothing else. Setup prints a one-time claim link: whoever signs in with it, within 30 minutes, becomes the host, and nobody else ever can. Each browser keeps its own sign-in in a short cookie, so strangers starting sign-ins fill nothing on the Keeper. WorkOS asks for the password at every sign-in, because the host screen is often a shared TV.
+- **The host signs in with WorkOS, and no secret is on the Sprite for that either.** Guests never sign in. The host does, because the host screen controls the guest book. The Keeper uses WorkOS AuthKit with PKCE. Each sign-in makes a one-time random secret. The sign-in link carries only its hash; the browser keeps the secret in a short cookie, and the Keeper sends it to WorkOS once, when it trades the code. So no WorkOS client secret is needed: the Keeper holds the public Client ID and nothing else. Setup prints a one-time claim link: whoever signs in with it, within 30 minutes, becomes the host, and after that nobody else can, unless the owner resets it on the Keeper. Each browser keeps its own sign-in in a short cookie, so strangers starting sign-ins fill nothing on the Keeper. WorkOS asks for the password at every sign-in, because the host screen is often a shared TV.
 - **Sleep and schedule.** Both Sprites sleep when idle. A Sprite automation wakes the Keeper for a lone turn every 15 minutes. One turn runs at a time, under a lock the system lets go of when the turn ends.
 
 ## No room code? Play alone
@@ -88,7 +114,9 @@ Besides the three chores, the show page has a corner for a visitor who is alone.
 
 When a page bursts, the last version that survived is kept. The burst card links to it, so the people who built it can keep it.
 
-![The show page after a visitor burst it](docs/show-page.jpg)
+![The public page on a computer, and on a phone just after a rewind](docs/show-page.jpg)
+
+*The public page on 31 Dec, on a computer and on a phone. On the phone, one of our own tests has just burst it.*
 
 ## The guest book
 
@@ -98,17 +126,17 @@ Some people do not always remember who came last time. So the big screen does th
 
 A guest can say who they are when they join. The next time, a first name is enough. The host can ask the book things like "who brought the snowman?" or "who came last time?".
 
-**Pinecone finds the answer by meaning.** Each moment of a party (who came, who they are, from where, what they asked for and what was built) is saved as one sentence in a Pinecone index through the Sprites connector. Pinecone searches it by words and by meaning at once, so "who brought something cold?" finds the snowman. The closest answer is shown first, the others smaller. If Pinecone does not answer in time, the book answers by matching words and says so. A second shelf remembers the decorations of the Tree's own turns, when no party is on, and whether they burst (not the public page's visitor hits, and never a party guest's wish); before a wish, a guest's phone can ask it how many things like it the Tree has seen, and how many of them burst.
+**Pinecone finds the answer by meaning.** Each moment of a party (who came, who they are, from where, what they asked for and what was built) is saved as one sentence in a Pinecone index through the Sprites connector. Pinecone searches it by words and by meaning at once, so "who brought something cold?" finds the snowman. The closest answer is shown first, the others smaller. If Pinecone does not answer in time, the book answers by matching words and says so. A second shelf remembers the decorations of the Tree's own turns, when no party is on, and whether they burst (not the public page's visitor hits, and never a party guest's wish); before a wish, a guest's phone can ask it for the closest things the Tree has seen, and how many of those burst.
 
-What it asks for: a first name, what the guest says they are, a city, and it keeps what they asked for. It also keeps the party's sign words, the day, what was built, whether it broke the page, and what the host said a person likes or does not like. The taste cards are made from exactly that. Only the host sees them, never while a party is on the screen, and the host can take back anything they said. A second guest with a name already in the room ("Maya 2") is someone else: the book is not asked about her, and nothing of hers is written under the first Maya's name. It never asks for a family name, an address, a photo or anything about health. It keeps only the first word of the name, and no city with numbers in it. It cannot check everything people type.
+What it asks for: a first name, what the guest says they are, a city, and it keeps what they asked for. It also keeps the party's sign words, the day, what was built, whether it broke the page, and what the host said a person likes or does not like. The taste cards are made from exactly that. Only the host sees them, never while a party is on the screen, and the host can take back anything they said. A second guest with a name already in the room ("Maya 2") is someone else: the book is not asked about them, and nothing of theirs is written under the first Maya's name. It never asks for a family name, an address or a photo, and it never asks a guest about health. The host can write that somebody cannot eat a food. Burst may ask the host to say that more clearly, and keeps it on that person's card ("no nuts") until the host takes it back or wipes the book. It keeps only the first word of the name, and no city with numbers in it. It cannot check everything people type.
 
 A guest's name is shown only inside the party room. The public page says "a guest asked". Only the host can ask the book. One button wipes it (close the room first), with the taste cards, the host's chores, their finished pages and the gifts, and the same button takes the guests' wishes, photos, kept pages and the party's sign words out of the public hit list. If that is cut off halfway, the next turn outside a party finishes it, always before a new party starts. When a party ends, its page comes off the live page: nobody else adds to it.
 
 When no party is on and there is no chore to do, the Christmas tree gets one decoration every 15 minutes. While the AI has allowance, it builds one of them an hour and the house builds the others, so the allowance is kept for chores and parties. The AI is asked at most 150 times a day in all; after that the house builds everything until the next day. The footer of the public page says how many of today's turns the AI built, or that its allowance has run out.
 
-![The host screen during a birthday party](docs/birthday-host.jpg)
-
 ## The voice (Deepgram)
+
+![The big screen greets a guest, in our own test, with made-up guests](docs/party-voice.jpg)
 
 A party screen is hard for some guests: small text across a room, a phone keyboard, tired eyes. So Burst talks and listens, with Deepgram through the Sprites connector:
 
@@ -121,7 +149,12 @@ The voice is Deepgram's newest, Flux TTS (`/v2/speak`, the featured voice `flux-
 
 What it keeps: Burst keeps no recording, ever, and writes no words that were said or heard into its logs. The last 40 spoken lines stay in the Keeper's memory, for the party only, so a line said again is free; they are gone when the party ends or the guest book is wiped. What Deepgram itself keeps is Deepgram's rules; Burst leaves Deepgram's model-improvement setting (`mip_opt_out`) at its default, because Deepgram says turning it off changes the price. Guests are told on the join page that the big screen may say their name, who they are to the host, their city and their wish, and that the voice is Deepgram's.
 
-**What the voice costs, and who can make it work.** Only the host screen (signed in, or opened with the host's secret link) can make Burst speak, and only the guest whose turn it is can send a recording. The Keeper checks that before it takes in the recording, so nobody else can make it take in a big upload, and it takes in two at most at once. The public page cannot reach either: its "Hear the big screen" button plays three lines that were made once, with made-up guests. While its sound is off, the screen asks for the words only, which cost nothing. Each line is made from what the room knows (no screen can make it say other words), and a line is paid for once per party. A guest gets 12 recordings a party (counted by name), a party 80 recordings and 12,000 spoken characters, and a day has a budget of 25,000 spoken characters (a line that would go past it is not said), 200 recordings and 20 minutes of listening. Before a recording is sent, it is counted at the longest a phone's recording of that size could be; afterwards the count is put right with what Deepgram heard. (A strange recording made by hand could go past the day's budget once: one that lasts over 30 seconds, or that Deepgram is too slow to hear, closes the day's listening.) When Deepgram says no (no credit, too many calls), the voice rests for 15 minutes and the party carries on in text.
+<details>
+<summary><b>What the voice costs, and who can make it work</b></summary>
+
+Only the host screen (signed in, or opened with the host's secret link) can make Burst speak, and only the guest whose turn it is can send a recording. The Keeper checks that before it takes in the recording, so nobody else can make it take in a big upload, and it takes in two at most at once. The public page cannot reach either: its "Hear the big screen" button plays three lines that were made once, with made-up guests. While its sound is off, the screen asks for the words only, which cost nothing. Each line is made from what the room knows (no screen can make it say other words), and a line is paid for once per party. A guest gets 12 recordings a party (counted by name), a party 80 recordings and 12,000 spoken characters, and a day has a budget of 25,000 spoken characters (a line that would go past it is not said), 200 recordings and 20 minutes of listening. Before a recording is sent, it is counted at the longest a phone's recording of that size could be; afterwards the count is put right with what Deepgram heard. (A strange recording made by hand could go past the day's budget once: one that lasts over 30 seconds, or that Deepgram is too slow to hear, closes the day's listening.) When Deepgram says no (no credit, too many calls), the voice rests for 15 minutes and the party carries on in text.
+
+</details>
 
 ## What is in this repository
 
@@ -153,6 +186,9 @@ What it keeps: Burst keeps no recording, ever, and writes no words that were sai
 
 ## Set it up yourself
 
+<details>
+<summary><b>The 13 steps</b></summary>
+
 These are the calls that set up the live one. They were run once, by hand. Nobody has replayed them from zero yet.
 
 1. Put a Sprites token in `.env` (see `scripts/sp.sh`). It stays on your own computer. No token goes onto a Sprite.
@@ -177,12 +213,14 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
     `bash scripts/ex.sh burst-keeper "cd /home/sprite/keeper && python3 signin.py setup CLIENT_ID https://YOUR-KEEPER-ADDRESS"`
     It prints the three addresses to add in WorkOS (Applications, Default app, Redirects), and a one-time claim link. Open the claim link within 30 minutes and sign in: that makes you the host. Then turn sign-up off in WorkOS. `python3 signin.py reset-host` ends every host cookie and prints a new claim link.
 
+</details>
+
 ## Known limits, said plainly
 
-- No real phone has played yet. All tests so far use pretend phones on the Keeper.
+- No real phone has played yet, and no real party. All tests so far use pretend phones on the Keeper, and their guests are marked as test guests in the score. The hits our tests made as a visitor are marked only since 31 Dec, 06:00 UTC.
 - A burst clears the whole round. Going back only one step is not built yet. The last page that survived is kept as a page to look at.
 - The house's party box knows English words only, and the same wish always looks the same. The spoken "who you are" line knows English family words only; other words are said as typed.
-- When the house plans a chore, it reads English words by plain rules: who, which occasion, what they love. It says so when it has no picture for a word, and it turns down a chore that has nothing to do with a page. A person is known by their first name, so two different Bens share one card. An allergy that is written in an unusual way may not be understood: Burst then asks, but the host should always read the words before sending them to a shop. When it is not clear who "she" or "he" is, the wish goes on the page but on nobody's card, and the note says so.
+- When the house plans a chore, it reads English words by plain rules: who, which occasion, what they love. It says so when it has no picture for a word, and it turns down a chore that has nothing to do with a page. A person is known by their first name, so two different Bens share one card. An allergy that is written in an unusual way may not be understood. Burst asks about many of these, but not all. So write it plainly ("Maya is allergic to peanuts"), and always read the words before sending them to a shop. When it is not clear who "she" or "he" is, the wish goes on the page but on nobody's card, and the note says so.
 - "Make it real" is a test from end to end. The shops come from a map that people edit by hand, so a shop may be closed or gone, and Burst has not talked to any of them. Buying for real would need a street address and a phone number, and Burst promises never to ask for an address.
 - A gift is for whoever has its link, or joins the party under that first name. Burst does not check who that is.
 - The check looks at one screen size (1280 by 720).
@@ -196,4 +234,4 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 
 ## Built with AI help
 
-This project is built during Hack-mas with Claude Code as the coding assistant.
+This project was built during Hack-mas with Claude Code as the coding assistant.

@@ -28,8 +28,9 @@ class Refused(Exception):
     """Something a visitor asked for is not allowed. The message is shown to them."""
 
 
-def hit(idea):
-    """A visitor picked one of the house's ideas. The house starts building it."""
+def hit(idea, test=False):
+    """A visitor picked one of the house's ideas. The house starts building it.
+    `test`: the hit came from the Keeper itself, so from one of our own tests, and it is written down as one."""
     with LOCK:
         if idea not in housekit.IDEAS:
             raise Refused("Pick one of the ideas on the page.")
@@ -50,16 +51,16 @@ def hit(idea):
         now["today"] += 1
         now["status"] = "working"
         now["building"] = {"idea": idea, "t": t}
-    threading.Thread(target=play, args=(idea,), daemon=True).start()
+    threading.Thread(target=play, args=(idea, test), daemon=True).start()
 
 
-def play(idea):
+def play(idea, test=False):
     """Runs one real turn for a visitor, then writes down what happened."""
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     last = {"kind": "miss", "idea": idea, "t": time.time(), "why": "The piñata was busy. Try again in a moment."}
     try:
         try:
-            room.run_turn("--visitor", idea)
+            room.run_turn("--visitor", idea, *(["--test"] if test else []))
         except subprocess.TimeoutExpired:
             print("visitor turn ran out of time", flush=True)     # its burst may still be written down: look
         events = json.load(open(room.STATE, encoding="utf-8"))["events"]

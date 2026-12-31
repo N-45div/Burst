@@ -10,8 +10,8 @@ out loud and kindly, so nobody has to be asked "do you know who I am?".
 
 What it asks for: a first name, what the guest says they are ("granddaughter", "neighbour"),
 a city, and what they asked for. It also keeps what the host says a person likes or does not like: the taste
-cards (taste.py) are made from this book. It never asks for a family name, an address, a photo or anything
-about anyone's health. It keeps the first word of the name and a town it could find,
+cards (taste.py) are made from this book. It never asks for a family name, an address or a photo,
+and it never asks a guest about health. It keeps the first word of the name and a town it could find,
 but it cannot check everything people type. The host can wipe all of it with one button.
 
 Exact facts (who came, when) come from this file. Questions by meaning ("who brought
@@ -339,6 +339,10 @@ def kept(test):
     The real book waits in a file beside it, with a note of which test set it aside. If that test is
     killed, the book is put back before anything reads or writes it again.
     """
+    import turn                           # only now: turn.py uses this file
+    if turn.party_is_on():
+        print("a party is on. Close the room first, then run the test.")
+        return 1
     with book_lock():                     # the host's wipe waits, so it never lands halfway through this
         if testing():
             print("another test has the guest book right now. Run the tests one at a time.")

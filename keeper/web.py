@@ -47,7 +47,7 @@ KEEPS = os.path.join(DATA, "keeps")
 PAGES = os.path.join(HERE, "pages")
 PICS = os.path.join(DATA, "pics")      # pictures the Keeper's own tests take of real screens, with made-up guests
 # The pictures on the public page, what each one shows, and whose work it is.
-PICTURES = [("host-chore.jpg", "Burst at work", "The host's own screen, in the middle of a chore. Every step is ticked by the real check, and the live page fills up beside it."),
+PICTURES = [("host-chore.jpg", "Burst at work", "The host's own screen, in the middle of a chore. Every decoration is ticked by the real check, and the live page fills up beside it."),
             ("gift.jpg", "The gifts", "Each guest opens their own on a phone: tap the box and it bursts. Ben always goes big, so this cookie is a giant one."),
             ("party-voice.jpg", "Deepgram", "The big screen greets each guest out loud, says each wish and how it ended, with a big caption for anyone who cannot hear it."),
             ("phone-mic.jpg", "Deepgram", "On their turn, a guest who finds a phone keyboard hard can say the wish. The words come back to check before sending."),
@@ -110,11 +110,11 @@ def rewind_note(x):
 
 
 def memory_note(x):
-    """What the piñata's memory knew before this one was built."""
+    """What the piñata's memory knew before this one was built. It looks at the few closest things only."""
     m = x.get("memory")
     if not m:
         return ""
-    return " The memory had seen %d things like it: %d of them burst." % (m["seen"], m["burst"])
+    return " Of the %d closest things in its memory, %d had burst." % (m["seen"], m["burst"])
 
 
 def seen_note(x):
@@ -143,8 +143,31 @@ def keep_link(x, words):
 
 
 def asker(x):
-    """Who asked for a decoration, as the public page may say it. A guest's name stays inside the party room."""
-    return "a visitor" if x.get("player") == "A visitor" else "a guest"
+    """Who asked for a decoration, as the public page may say it. A guest's name stays inside the party room, and
+    whoever one of the Keeper's own tests plays is called that."""
+    return "a %s%s" % ("test " if x.get("test") else "", "visitor" if x.get("player") == "A visitor" else "guest")
+
+
+MARKED_SINCE = "2026-12-31T06:00:00Z"       # from here on a visitor's hit made by one of our own tests is marked as one
+
+
+def who_played(events):
+    """One plain line under the list: who the guests and visitors in it are. Counted, never typed in by hand."""
+    asked = [x for x in events if x.get("player") or x.get("guest")]
+    real = any(turn.guest_turn(x) and x.get("kind") != "note" and not x.get("test") for x in asked)
+    early = any(x.get("player") == "A visitor" and not x.get("test") and x["t"] < MARKED_SINCE for x in asked)
+    return (("" if real or not asked else "No real party is in this list yet. ") +
+            "“A test guest” or “a test visitor” is made up: one of our own tests played that turn. “A visitor” pressed a button on this page. " +
+            ("Before 31 Dec, 06:00 UTC, our tests of those buttons were not marked, so some of the visitors up to then are us. " if early else "") +
+            "The turns with nobody’s wish are Burst playing alone.")
+
+
+def won(x):
+    """Whose wish burst the page, for the album."""
+    if not x.get("player"):
+        return ""
+    wish = x.get("wish", "")
+    return " (%s asked for %s and won the round)" % (asker(x), "it" if wish == x["name"] else "\u201c%s\u201d" % html.escape(wish))
 
 
 def party_part():
@@ -173,10 +196,10 @@ def page(host=""):
 
     cards = "".join(
         '<div class="card">%s'
-        '<p><b>Round %d burst after %d hits.</b><br>The last hit was %s.<br>'
+        '<p><b>Round %d burst after %s.</b><br>The last hit was %s.<br>'
         '<small>Why: %s%s. %s</small></p>%s</div>'
-        % (shot_img(x), x["round"], x.get("survived", x["hit"] - 1),
-           e(x["name"]) + (" (%s asked for \u201c%s\u201d and won the round)" % (asker(x), e(x.get("wish", ""))) if x.get("player") else ""),
+        % (shot_img(x), x["round"], (lambda n: "%d hit%s" % (n, "" if n == 1 else "s"))(x.get("survived", x["hit"] - 1)),
+           e(x["name"]) + won(x),
            e(x["reason"]), seen_note(x), rewind_note(x) + memory_note(x),
            "<p>" + keep_link(x, "See the last page that survived") + "</p>" if keep_link(x, "x") else "")
         for x in bursts[:24]) or "<p>No bursts yet. Give it time.</p>"
@@ -275,17 +298,18 @@ its whole computer goes back in time. Then friends join by phone, and <b>whoever
 </div>
 <p class="card how"><b>Two Fly.io Sprites.</b><span>The Tree: the page the AI writes on, with no keys and no way out to the internet.</span>
 <span>The Keeper: the agent, this page and three Sprites connectors (Ollama, Pinecone, Deepgram), with no keys either.</span>
-<span>%d bursts so far. A rewind only counts when the Tree's files match the clean copy.</span></p>
+<span>%d bursts so far, the ones in our own tests too. A rewind only counts when the Tree's files match the clean copy.</span></p>
 <p>Playing with friends? <a href="/play">Join a room</a> with the code from your host.</p>
 %s
 <h2>The album of bursts</h2><div class="album" id="album">%s</div>
 <h2>Every hit</h2>
+<p id="whoPlayed"><small>%s</small></p>
 <div class="scroll"><table id="rows"><tr><th>When (UTC)</th><th>Round</th><th>Hit</th><th>Decoration</th><th>By</th><th>Result</th></tr>%s</table></div>
 </main>
 <footer>%s Two Fly.io Sprites. One gets wrecked, one keeps the score. Nothing on this page calls a model or Deepgram.</footer>
 <script src="/rewind.js"></script><script src="/chore.js"></script><script src="/real.js"></script>
 <script>%s</script>
-</body></html>""" % (CSS, aside, "".join('<button class="quiet" type="button" data-n="%d">%s</button>' % (n, e(t)) for n, t in enumerate(chore.SAMPLES)), s["round"], s["hits"], s["record"], s["bursts"], e(restore), s["bursts"], party_part(), cards, rows, e(note),
+</body></html>""" % (CSS, aside, "".join('<button class="quiet" type="button" data-n="%d">%s</button>' % (n, e(t)) for n, t in enumerate(chore.SAMPLES)), s["round"], s["hits"], s["record"], s["bursts"], e(restore), s["bursts"], party_part(), cards, e(who_played(events)), rows, e(note),
                      SHOW_JS.replace("__IDEAS__", json.dumps(housekit.IDEAS)).replace("__SAID__", json.dumps(samples.LINES)).replace("__TASTES__", json.dumps(taste.cards(taste.EXAMPLE))))
 
 
@@ -366,7 +390,7 @@ function drawLast(l) {
   const box = $('vLast');
   if (l.kind === 'burst') {
     box.className = 'card burst';
-    box.innerHTML = '<div class="big">BURST!</div><p>“' + esc(l.name) + '” was one too many: ' + esc(l.reason) + '. The page had survived ' + esc(l.survived) + ' hits.</p>' +
+    box.innerHTML = '<div class="big">BURST!</div><p>“' + esc(l.name) + '” was one too many: ' + esc(l.reason) + '. The page had survived ' + esc(l.survived) + (l.survived === 1 ? ' hit' : ' hits') + '.</p>' +
       (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page at the moment it burst" onerror="this.remove()">' : '') +
       '<p><small>' + (l.restored === false ? 'The rewind did not work this time. The next turn tries again.'
         : 'The whole computer went back in time in ' + esc(l.restore_s) + ' s.' + (l.undid ? ' The ' + esc(l.undid) + ' files the party left in the attic, outside the page, are gone too.' : '') +
@@ -386,7 +410,7 @@ function drawBurst(b) {     // nothing has happened here yet: the newest real bu
   const box = $('vLast');
   box.className = 'card burst';
   box.innerHTML = '<div class="label">The last real burst' + (at ? ', ' + esc(at) : '') + '</div>' +
-    '<p>“' + esc(b.name) + '” was one too many: ' + esc(b.reason) + '.' + (b.survived != null ? ' The page had survived ' + esc(b.survived) + ' hits.' : '') + '</p>' +
+    '<p>“' + esc(b.name) + '” was one too many: ' + esc(b.reason) + '.' + (b.survived != null ? ' The page had survived ' + esc(b.survived) + (b.survived === 1 ? ' hit.' : ' hits.') : '') + '</p>' +
     (b.shot ? '<img src="/shots/' + esc(b.shot) + '" alt="the page at the moment it burst" onerror="this.remove()">' : '') +
     '<p><small>' + (b.restored === false ? 'The rewind did not work that time. The next turn tried again.'
       : 'The whole computer went back in time in ' + esc(b.restore_s) + ' s' + (fp ? '. Its files match the clean copy: fingerprint <code>' + esc(fp.slice(0, 8)) + '</code>.' : '.')) + '</small></p>';
@@ -394,7 +418,7 @@ function drawBurst(b) {     // nothing has happened here yet: the newest real bu
 async function redraw() {     // the album and the table, fresh from this same page
   try {
     const doc = new DOMParser().parseFromString(await (await fetch('/')).text(), 'text/html');
-    for (const id of ['album', 'rows']) if (doc.getElementById(id)) $(id).innerHTML = doc.getElementById(id).innerHTML;
+    for (const id of ['album', 'whoPlayed', 'rows']) if (doc.getElementById(id)) $(id).innerHTML = doc.getElementById(id).innerHTML;
   } catch (e) { /* the next change tries again */ }
 }
 async function tick() {
@@ -491,7 +515,7 @@ def public_state():
     s = load_state()
     keep = ("round", "hits", "record", "bursts", "total_hits", "last_restore_s")
     out = {k: s.get(k) for k in keep}
-    out["events"] = [{k: ("a guest" if k == "player" and v != "A visitor" else turn.public_metrics(v) if k == "metrics" else v)
+    out["events"] = [{k: (asker(x) if k == "player" else turn.public_metrics(v) if k == "metrics" else v)
                       for k, v in x.items() if k not in ("city", "ai", "memory", "rewinding")} for x in s["events"]]
     return out
 
@@ -710,7 +734,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/hint":
                 return self.json(200, room.hint(self.headers.get("X-Burst-Token", ""), body.get("wish")))
             if path == "/api/hit":
-                visitors.hit(body.get("idea"))
+                # Fly's proxy says who is calling. A call it did not pass on comes from the Keeper itself: a test.
+                visitors.hit(body.get("idea"), test=not caller_of(self))
                 return self.json(200, {"ok": True})
             if path == "/api/gift/open":
                 return self.json(200 if gifts.open_it(str(body.get("id") or "")) else 404, {"ok": True})
@@ -810,6 +835,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not host_ok(self):
                     return not_host(self)
                 if path.endswith("open"):
+                    if caller_of(self) and guests.testing():     # a real party must never land in a test's guest book
+                        return self.json(409, {"error": "A test is using the guest book right now. Try again in a few minutes."})
                     room.open_room(body.get("sign"), body.get("picture"), body.get("tz"), body.get("chore"))
                 else:
                     {"close": room.close_room, "skip": room.skip}[path.rsplit("/", 1)[1]]()

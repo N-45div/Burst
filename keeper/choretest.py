@@ -1028,7 +1028,8 @@ def live_test(part=""):
 
 if __name__ == "__main__":
     if "live" in sys.argv[1:]:
-        guests.kept(lambda: live_test(next((a for a in sys.argv[1:] if a != "live"), "")))
+        ran = guests.kept(lambda: live_test(next((a for a in sys.argv[1:] if a != "live"), "")))
+        bad += ran                            # not in one line: the checks count up while it runs
     else:
         rules()
     print("choretest:", "ALL PASS" if not bad else "%d FAILED" % bad)

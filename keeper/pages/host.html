@@ -83,7 +83,7 @@
       <label for="chore">What needs doing?</label>
       <textarea id="chore" maxlength="300" placeholder="Get the page ready for Maya’s birthday. She loves tigers. Ben and Rose are coming too."></textarea>
       <div id="choreWhen"><button id="choreNow">Do it now</button><button class="quiet" id="choreMorning">Tomorrow at 7 am</button></div>
-      <p><small>I look at everyone’s taste card, put up to four things they love on the page, and wrap each person (8 at most) the right cake, cookie or pet. A real browser checks every step. Only you see the page until you send its link or open a party on it.</small></p>
+      <p><small>I look at everyone’s taste card, put up to four things they love on the page, and wrap each person (8 at most) the right cake, cookie or pet. A real browser checks every decoration. Only you see the page until you send its link or open a party on it.</small></p>
     </div>
     <p class="err" id="choreErr" role="alert"></p>
     <div id="choreList"></div>
@@ -98,6 +98,7 @@
     <div class="label" style="margin-top:14px">Pick a picture</div>
     <div id="pictures"></div>
     <button id="open" class="wide">Open a room</button>
+    <p class="err" id="openErr" role="alert"></p>
   </section>
   <section class="card" id="opened" hidden>
     <div id="qr"></div>
@@ -188,7 +189,10 @@ async function call(path, post) {
 $('open').onclick = async () => {
   $('open').disabled = true; $('open').textContent = 'Putting up a fresh page...';
   // tz: the host's clock, so the guest book writes the party down on the host's own date
-  try { await call('/api/host/open', {sign: $('sign').value, picture: picture, tz: new Date().getTimezoneOffset()}); }
+  try {
+    const r = await call('/api/host/open', {sign: $('sign').value, picture: picture, tz: new Date().getTimezoneOffset()});
+    $('openErr').textContent = r.ok ? '' : r.data.error || 'The Keeper did not answer. If no room opens in a minute, try again.';
+  }
   catch (e) { /* the long request was cut: the room may be open all the same, and the next look shows it */ }
   finally { $('open').disabled = false; $('open').textContent = 'Open a room'; }
   tick();
@@ -259,6 +263,7 @@ $('choreActs').onclick = async e => {
   try {
     const r = await call(what === 'stop' ? '/api/host/chore/stop' : '/api/host/open', what === 'stop' ? true : {chore: id, tz: new Date().getTimezoneOffset()});
     $('choreErr').textContent = r.ok ? '' : r.data.error || 'That did not work. Try again.';
+    if (!r.ok) $('choreErr').scrollIntoView({block: 'center'});
   } catch (err) { if (what === 'stop') $('choreErr').textContent = 'The page lost its connection. Try again.'; }       // a cut request to open a party: the next look shows what happened
   choreSeen = null;                  // the buttons are drawn again, from what the Keeper says now
   tick();
@@ -429,7 +434,7 @@ function drawMap(v) {
 
 function memoryLine(m) {
   if (!m || !m.seen) return '';
-  return '<p><small>The memory had seen ' + esc(m.seen) + ' things like it. ' + esc(m.burst) + ' of them burst.</small></p>';
+  return '<p><small>Of the ' + esc(m.seen) + ' closest things in its memory, ' + esc(m.burst) + ' had burst.</small></p>';
 }
 function drawLast(l) {
   // A burst gets its own big card with the photo. A hit or a miss is one line under the status.
@@ -439,16 +444,17 @@ function drawLast(l) {
   if (!l) return;
   // When the AI cannot be reached, the house builds the wish from its own party box. The screen says so.
   const maker = l.house ? 'The house' : 'The AI';
+  const built = l.name === l.wish ? 'it' : '“' + esc(l.name) + '”';           // not the same words twice
   const houseLine = l.house ? '<p><small>The AI is resting, so the house built this from its party box.</small></p>' : '';
   // The burst is also said in the status card, which is on screen at every size.
   if (l.kind === 'burst') line.innerHTML = '<b>BURST! ' + esc(l.player) + ' wins the round!</b> ' + maker + ' built “' + esc(l.name) + '” and ' + esc(l.reason) + '.';
   if (l.kind === 'burst')
     box.innerHTML = '<div class="big">BURST! ' + esc(l.player) + ' wins the round!</div><p>' + esc(l.player) + ' asked for “' + esc(l.wish) +
-      '”. ' + maker + ' built “' + esc(l.name) + '” and ' + esc(l.reason) + '. It had survived ' + esc(l.survived) + ' hits.</p>' +
+      '”. ' + maker + ' built ' + built + ' and ' + esc(l.reason) + '. The page had survived ' + esc(l.survived) + (l.survived === 1 ? ' hit' : ' hits') + '.</p>' +
       (l.shot ? '<img src="/shots/' + esc(l.shot) + '" alt="the page when it burst" onerror="this.remove()">' : '') +
       '<p><small>' + (l.restored === false ? 'The rewind did not work this time. The next turn tries again.' : 'The whole computer went back in time in ' + esc(l.restore_s) + ' s' + (l.undid ? ', with the ' + esc(l.undid) + ' files the party left in the attic' : '') + '.') + '</small></p>' + (/^r\d{3,6}$/.test(l.keep || '') ? '<p><a href="/keep/' + l.keep + '" target="_blank" rel="noopener" style="color:inherit;font-weight:800">Keep the page you built together</a></p>' : '') + houseLine + memoryLine(l.memory);
   else if (l.kind === 'hit')
-    line.innerHTML = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. ' + maker + ' built “' + esc(l.name) + '”.' + houseLine + memoryLine(l.memory);
+    line.innerHTML = '<b class="good">Hit ' + esc(l.hit) + ' held.</b> ' + esc(l.player) + ' asked for “' + esc(l.wish) + '”. ' + maker + ' built ' + built + '.' + houseLine + memoryLine(l.memory);
   else line.innerHTML = '<b>No hit.</b> ' + esc(l.why);
 }
 
@@ -480,6 +486,7 @@ async function tick() {
   const mark = v.open ? '' : choreMark(v.chore);        // the live page is looked at again after each ticked step
   choreId = mark && choreLive(v.chore) ? v.chore.id : '';     // a chore's page is only shown to who knows its name: the host
   if (mark !== choreOn && !choreBack(v.chore)) { if (mark && (choreOn || choreId)) lookAgain(); choreOn = mark; }        // also when this screen was opened in the middle of a chore
+  if (v.open) $('openErr').textContent = '';
   $('closed').hidden = !!v.open; $('opened').hidden = !v.open; $('playersBox').hidden = !v.open; $('roomButtons').hidden = !v.open;
   // The party's page comes off the Tree in the background. Look again in 20 s, unless a new room has opened by then.
   if (!v.open && seenOnce) { invite = ''; clearTimeout(backTimer); backTimer = setTimeout(() => { if (!invite) lookAgain(); }, 20000); }

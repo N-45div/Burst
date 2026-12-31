@@ -21,6 +21,7 @@ import time
 import urllib.request
 
 import decorators
+import guests
 import housekit
 import memory
 
@@ -553,14 +554,17 @@ def still_asleep(state):
     return u["n"] >= 3 or time.time() - u["since"] > 600
 
 
-def turn(wish=None, player=None, city=None, visitor=False):
+def turn(wish=None, player=None, city=None, visitor=False, test=False):
     """One turn. With a wish it is a party turn; without one the AI plays alone.
 
     A visitor's turn is a hit from the public page: one of the house's own ideas, always built
     by the house. It never asks the AI or the memory, so a stranger cannot spend anything.
+    `test`: the Keeper's own test asked for it. The score says so, and so does the public page.
     """
     os.makedirs(SHOTS, exist_ok=True)
     alone = wish is None or visitor          # nobody in a party room asked for this turn
+    # While a test has the guest book set aside, its guests are made up. Asked now: at the end that test may be over.
+    test = test or not alone and guests.testing()
     if alone and party_is_on():
         print("a party is on: the AI does not play alone right now, and visitors wait")
         return 0
@@ -691,6 +695,8 @@ def turn(wish=None, player=None, city=None, visitor=False):
         event["fallback"] = deco["fallback"]       # why the house built this one, not the AI
     if player:
         event["player"], event["wish"] = player, wish
+        if test:
+            event["test"] = True
     if city:
         event["city"] = city
     # What the memory knew before this turn, kept with the result so anyone can see if it was right.
@@ -841,6 +847,7 @@ if __name__ == "__main__":
     ap.add_argument("--player")
     ap.add_argument("--city")
     ap.add_argument("--visitor", metavar="IDEA", help="a hit from the public page: one of the house's own ideas")
+    ap.add_argument("--test", action="store_true", help="with --visitor: this hit comes from one of our own tests")
     ap.add_argument("--reset", metavar="REASON")
     ap.add_argument("--dress", metavar="SIGN")
     ap.add_argument("--emoji", default="\U0001F384")
@@ -884,7 +891,7 @@ if __name__ == "__main__":
         if args.newbase:
             sys.exit(new_base(args.newbase, args.why))
         if args.visitor:
-            sys.exit(turn(args.visitor, "A visitor", visitor=True))
+            sys.exit(turn(args.visitor, "A visitor", visitor=True, test=args.test))
         if args.chore or lone:
             import chore                  # only now: it reads this same file again as a module
             if args.chore or (chore.due() and not party_is_on()):

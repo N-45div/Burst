@@ -46,6 +46,12 @@ def main():
     room.close_room()
 
     # ---- part 1: the rules -------------------------------------------------
+    req = urllib.request.Request(BASE + "/api/host/open", data=b"{}", headers={"Content-Type": "application/json", "X-Burst-Host": key, "Fly-Client-IP": "203.0.113.9"})
+    try:
+        st = urllib.request.urlopen(req, timeout=30).status
+    except urllib.error.HTTPError as e:
+        st = e.code
+    check("a host outside cannot open a real party while this test has the guest book", st == 409 and room.current() is None, str(st))
     check("a stranger cannot open a room", call("/api/host/open", {}, host="not-the-key")[0] == 403)
     check("with no room open, nobody can join", call("/api/join", {"code": "AAAA", "name": "X"})[0] == 409)
     code_status, v = call("/api/host/open", {}, host=key)
@@ -115,6 +121,10 @@ def main():
         if last.get("kind") == "burst":
             burst = (mover, last, views)
             break
+    ours = [e for e in turn.load_state()["events"] if e.get("player") in players][-len(order):]
+    public = [e for e in call("/state.json")[1]["events"] if e.get("player")][-len(order):]
+    check("the made-up guests of this test are marked as test guests, and the public score calls them that",
+          len(ours) == len(order) and all(e.get("test") for e in ours) and {e["player"] for e in public} == {"a test guest"}, "%d turns" % len(ours))
     check("the second Ada left and is skipped; turns go Ada, Ben, Ada...", order[:3] == ["Ada", "Ben", "Ada"][:len(order)], " ".join(order))
     check("the round ended in a real burst", burst is not None)
     if burst:

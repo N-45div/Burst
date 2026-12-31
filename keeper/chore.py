@@ -6,7 +6,7 @@
   2. It writes its own to-do list, with something for each of them (the AI does, or the house when the AI cannot be reached).
   3. It does the list on the Tree: the sign first, then one decoration at a time.
   4. It wraps a gift for each person: the right cake, cookie or pet (gifts.py).
-  5. After every step a real browser looks at the page. Only that check can tick a step, never the AI's word.
+  5. After every step a real browser looks at the page. Only that check can tick a decoration, never the AI's word.
   6. When a decoration breaks the page, the whole Tree goes back in time, the parts that passed go on again,
      and it tries that one again, smaller. After three tries it leaves it out, and says so.
   7. It keeps the finished page, and puts the Tree back as it was.
@@ -1083,7 +1083,7 @@ def report(c):
     """What was done, in plain words. Made by code from the ticked steps, never by the AI."""
     n = len(put_up(c))
     say = ["Done in %s." % spell(c["secs"]),
-           "“%s” is ready%s, and a real browser checked every step." % (c["sign"], " with %d %s" % (n, "decoration" if n == 1 else "decorations") if n else "")]
+           "“%s” is ready%s, and a real browser checked the page." % (c["sign"], " with %d %s" % (n, "decoration" if n == 1 else "decorations") if n else "")]
     if c["gifts"]:
         say.append("I wrapped a gift for %s%s." % (room.joined([g["name"] for g in c["gifts"]]), ": send each person their own link" if c["slot"] == HOST else ""))
         if c.get("without"):
