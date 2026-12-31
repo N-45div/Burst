@@ -244,3 +244,7 @@ These are the calls that set up the live one. They were run once, by hand. Nobod
 ## Built with AI help
 
 This project was built during Hack-mas with Claude Code as the coding assistant.
+
+## Licence
+
+The code is under the [MIT licence](LICENSE): use it, change it, share it, and keep the notice. The shops that "Make it real" shows are not part of it. They come from OpenStreetMap while Burst runs, © OpenStreetMap contributors, under [their own licence](https://www.openstreetmap.org/copyright).
