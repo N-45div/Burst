@@ -1,25 +1,34 @@
 # Burst
 
-**A personal party agent that knows everyone's taste.** Give it one chore: "Get the page ready for Maya's birthday. Ben and Rose are coming too." It works alone. It looks at each person's taste card, writes its own to-do list, puts something for each of them on a live web page, and wraps a gift on the screen for each: the right cake, cookie or pet. A real browser checks the page after each thing it adds. When something breaks the page, the whole computer goes back in time and Burst tries again, smaller.
+**Decorate a web page with your friends until it breaks. Then its whole computer goes back in time.**
 
-Then your friends join from their phones and take turns adding decorations. When too much of the sign is covered, or the page gets too slow, it bursts, and **whoever broke it wins the round**.
+### [▶ Play it now](https://burst-keeper-bizim.sprites.app) (no sign-up)
 
-Burst lives on two Fly.io Sprites and uses three Sprites connectors: Ollama, Pinecone and Deepgram. It is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) (26 Dec 2026 to 1 Jan 2027). [Why it needs Sprites](#why-this-needs-sprites).
+![The public page on a computer, and on a phone just after a burst](docs/show-page.jpg)
 
-![Burst in the middle of a chore, just after a mistake was taken back (a test, with made-up guests)](docs/host-chore.jpg)
+*The public page on 31 Dec, played by one of our own tests. On the computer it still holds. On the phone it has just burst, and its computer is back.*
 
-*The host's own screen, in the middle of a chore. A decoration hid the sign, so the whole computer went back to its checkpoint in 2.3 seconds. This is a test, and the guests are made up.*
+Burst is a **personal party agent**. It does the work around a party for the host:
 
-## Start here: two minutes, no sign-up
+- **Before:** the host gives it one chore, like "Get the page ready for Maya's birthday. Ben and Rose are coming too." It decorates the page by itself, with something each person likes.
+- **During:** friends join from their own phones with a 4-letter code and no account. They take turns adding decorations. When the sign (the big words on the page) is covered or the page gets too slow, it bursts, and **whoever broke it wins the round**.
+- **After each burst:** the computer the page runs on, a Fly.io Sprite, goes back to its checkpoint in about 3 seconds. A fingerprint of its files proves it.
 
-Open **https://burst-keeper-bizim.sprites.app** and do these four things.
+![Six moments from our AI test rounds, three of them bursts](docs/model-rounds.jpg)
 
-1. **Give it a chore.** Press "Get the page ready for Maya's birthday". Watch it work alone for about half a minute.
-2. **Open the gifts.** Each one fits its owner's taste card. Then press "Make it real" on one: Burst finds real shops on the map, you set a limit and say yes, and a **test** payment goes through. Nothing is ordered.
-3. **Break the page.** Under "Or be the one who breaks it", keep adding decorations until they cover too much of the sign (less than 70% of its letters show). It usually takes 4 or 5. The page bursts, and the whole computer it runs on, a Fly.io Sprite, goes back to its checkpoint in about 3 seconds. A fingerprint of its files proves it.
-4. **See and hear a party.** Further down, look at the pictures under "What a party looks like", then press "Hear the big screen". The guest book (Pinecone) is only for the host, so here you see only its picture. The WorkOS sign-in is at [/host](https://burst-keeper-bizim.sprites.app/host): anyone can look, only the host gets in.
+*Written by AI models in our test rounds on 26 Dec. Every decoration here is code that a model wrote into the live page. The AI's allowance ran out on 28 Dec. Since then Burst's own hand-written party box builds everything, and the page says so. [What is not real yet](#what-is-not-real-yet).*
 
-Are the buttons grey? Right after your own press that is normal: wait a few seconds. If they stay grey, a party is on, or somebody else is using the page. The page says which. The album of bursts and the voice still work, and so do the last chore's gifts, unless a new chore is running.
+Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) (26 Dec 2026 to 1 Jan 2027). It lives on two Fly.io Sprites and uses three Sprites connectors: Ollama, Pinecone and Deepgram. [Why it needs Sprites](#why-this-needs-sprites).
+
+## Try it: two minutes, no sign-up
+
+1. **Break the page.** Press "Add a decoration" again and again, until too much of the sign is covered. It usually takes 4 or 5. Then watch the whole computer go back in time.
+2. **Give it a chore.** Press "Get the page ready for Maya's birthday". It works alone for about half a minute, then you open the gifts it wrapped.
+3. **See and hear a party.** Look at the pictures under "What a party looks like", then press "Hear the big screen".
+
+Are the buttons grey? Right after your own press that is normal: wait a few seconds. If they stay grey, a party is on, or somebody else is using the page. The page says which.
+
+On our live copy the host is us. So you can break the page and try a ready-made chore there, but not open a room of your own or ask the guest book. The host's sign-in is at [/host](https://burst-keeper-bizim.sprites.app/host): anyone can look, only the host gets in. [Set it up yourself](#set-it-up-yourself) to be the host.
 
 | What it uses | What for | Where in the code |
 |---|---|---|
@@ -29,12 +38,12 @@ Are the buttons grey? Right after your own press that is normal: wait a few seco
 | **Deepgram** (connector) | The big screen speaks, with captions. A guest can say a wish instead of typing it | [voice.py](keeper/voice.py) |
 | **WorkOS** | Only the host signs in. No WorkOS secret is stored anywhere | [signin.py](keeper/signin.py) |
 
-**What is not real yet:**
+### What is not real yet
 
 - **The public demo never asks an AI.** What you press there is always planned and built by Burst's own plain rules and hand-written pictures. The page calls that "the house". The check, the burst and the rewind are real.
 - **No real party has been played.** Every guest so far is made up and played by our own tests. The public page calls them "a test guest".
 - **The host's AI ran out of allowance on 28 Dec.** Before that it wrote the decorations as real code: in its first night alone it took 55 turns, and 8 of them broke the page. Chores were built later, so the AI's part in a chore has only been tried with a pretend AI. Until the allowance is back, the house does the host's work too, and the page says so.
-- **"Make it real" is a rehearsal.** The shops are real places on a map, but no shop is contacted. The payment goes to Burst's own practice till, not to a payment company.
+- **"Make it real", a button on each gift, is a rehearsal.** The shops are real places on a map, but no shop is contacted. The payment goes to Burst's own practice till, not to a payment company.
 
 ## How it is built
 
@@ -57,6 +66,10 @@ Phones, TV and public visitors
 The Keeper's page is public; the Tree it shows stays private, and the Keeper passes its page on. The host screen (`/host`) needs the host's WorkOS sign-in or the secret host link. This README says what works today. The notes, day by day, are in [PLAN.md](PLAN.md).
 
 ## Give it a chore
+
+![Burst in the middle of a chore, just after a mistake was taken back (a test, with made-up guests)](docs/host-chore.jpg)
+
+*The host's own screen, in the middle of a chore. A decoration hid the sign, so the whole computer went back to its checkpoint in 2.3 seconds. This is a test, and the guests are made up.*
 
 The host types a chore in plain words, for now or for tomorrow at 7 in the morning. Then Burst does this, with nobody watching:
 
@@ -92,10 +105,10 @@ A chore that is cut off goes on from its last ticked step, because the list is o
 1. The host opens a room and types what the party celebrates: "Happy Birthday Maya", "Happy New Year". Those words go on the page.
 2. Friends join on their phones: scan the QR code, open the invite link, or type the 4-letter code. They can add their city, and it lights up on a map.
 3. On your turn you tell the AI one thing to add: balloons, a marching band, falling snow.
-4. The AI writes real code into the live page. A real browser then checks the page: does it load, is it fast, can the sign still be read, is it made only of its own things?
+4. The AI writes real code into the live page. A real browser then checks the page: does it load, is it fast, can the sign still be read (at least 70% of its letters must show), is it made only of its own things?
 5. If the check fails, the page **bursts**, and the one whose wish broke it wins the round. The Tree's Sprite is restored from a checkpoint in about 3 seconds. Then its page files and its attic are checked against the clean copy. The big screen and the public page show it happen: "Going back in time" with a running clock and the photo of the page as it burst, then "Back in 3.1 s" and the fingerprint that proves it.
 
-**If the AI cannot be reached** (no allowance left, no answer), the party does not stop. The house builds the wish from its own party box: hand-written pictures and moves, chosen by the words of the wish. The screen says "the house built this". The same check still decides a burst. While the AI's allowance is used up, the public page says so at the top and in the footer, all the time.
+**If the AI cannot be reached** (no allowance left, no answer), the party does not stop. The house builds the wish from its own party box: hand-written pictures and moves, chosen by the words of the wish. The screen says "the house built this". The same check still decides a burst. While the AI's allowance is used up, the public page says so next to the chores and in the footer, all the time.
 
 **A burst is never faked.** A Sprite that was asleep takes a few seconds to wake. So the Keeper waits for the Tree's page to answer before it adds a decoration. If the check could not load the page at all, it looks once more after the Tree answers. A page that still cannot be checked does not count: nobody wins, and the page is put back as it was. If even that cannot be done, the whole Tree goes back to the start of the round, still with no winner.
 
@@ -110,13 +123,9 @@ A chore that is cut off goes on from its last ticked step, because the list is o
 
 ## No room code? Play alone
 
-Besides the three chores, the show page has a corner for a visitor who is alone. Before anything happens, it shows the last real burst: its photo, why it burst and how fast the Tree came back. Pick one of six ideas, and the house builds it into the live page. Keep going until the page bursts and the computer goes back in time. A visitor's hit never asks the AI, so it costs nothing, and no words typed by a stranger ever reach the page.
+A visitor who is alone can break the page too. The big button at the top adds a decoration for you. Beside the live page you can choose one of six yourself, and see the last real burst: its photo, why it burst and how fast the Tree came back. The house builds each one into the live page. Keep going until the page bursts and the computer goes back in time. A visitor's hit never asks the AI, so it costs nothing, and no words typed by a stranger ever reach the page.
 
 When a page bursts, the last version that survived is kept. The burst card links to it, so the people who built it can keep it.
-
-![The public page on a computer, and on a phone just after a rewind](docs/show-page.jpg)
-
-*The public page on 31 Dec, on a computer and on a phone. On the phone, one of our own tests has just burst it.*
 
 ## The guest book
 

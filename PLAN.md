@@ -17,6 +17,17 @@ The host types the sign for any occasion. Friends ask the AI for anything. If a 
 | **Thu 31** | ~~A chore Burst finishes alone, taste cards, gifts, and a review of them~~ (done, see below). Left: a real party on phones, final checks, clean-up. | All tests pass on the live Sprites. |
 | **Fri 1 Jan** | The last day of Hack-mas. No new pieces. | The live page works. |
 
+### Thu 31, evening: one line and one button on the first screen
+
+Burst was read next to the other public entries, as a judge with little time would do it. The first screen had five lines of text about chores and gifts and a note about the AI's allowance, and no button to press. On a phone the first button was below the first screen. So, with words and order only:
+
+- **One line:** "Decorate this page until it breaks." Then its whole computer goes back in time. The page still says that Burst is a personal party agent, and what it does.
+- **One button:** "Add a decoration". It presses one of the same six ideas a visitor could already choose, so the rules, the check and the daily limit are the same. The line beside it says what is happening: it is being built, it held, it burst, it is going back in time.
+- The note about the AI is next to the chores now, where it matters, and in the footer.
+- The album shows the 9 newest bursts (it was 24), and the list of every hit opens with a tap.
+- The README starts with the same story. "Make it real" is out of its first steps, and stays in the part about chores. The "4 or 5 decorations" was checked again: true for 8 of the 11 rounds in the list that were played only with the visitor buttons. (Burst alone goes gentler: over all rounds it is 4 to 7.)
+- **Three agents looked for mistakes** (the code, every claim, a tired judge). Fixed: "the sign" was never explained, "it held" is hard English, nothing said that you win, the line beside the button could say "the page is clean" after a failed rewind, and a lost connection was only said far below. "You are the host" was not true for somebody who only opens the live page.
+
 ### Thu 31, midday: a README that starts with the demo, and test guests that are called test guests
 
 The question was: what does somebody see who opens this for the first time? Three things were not clear, and are fixed:

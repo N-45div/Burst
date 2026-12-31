@@ -47,7 +47,7 @@ def hit(idea, test=False):
         if day != now["day"]:
             now["day"], now["today"] = day, 0
         if now["today"] >= DAILY:
-            raise Refused("The piñata has had enough visitors for today. It plays on by itself.")
+            raise Refused("That is all for today. It starts again at midnight UTC.")
         now["today"] += 1
         now["status"] = "working"
         now["building"] = {"idea": idea, "t": t}
@@ -57,7 +57,7 @@ def hit(idea, test=False):
 def play(idea, test=False):
     """Runs one real turn for a visitor, then writes down what happened."""
     started = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    last = {"kind": "miss", "idea": idea, "t": time.time(), "why": "The piñata was busy. Try again in a moment."}
+    last = {"kind": "miss", "idea": idea, "t": time.time(), "why": "The page was not ready. Press again in a moment."}
     try:
         try:
             room.run_turn("--visitor", idea, *(["--test"] if test else []))

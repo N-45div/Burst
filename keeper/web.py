@@ -57,10 +57,14 @@ TREE_URL = os.environ.get("BURST_TREE_URL", "http://http--burst-tree.sprite.inte
 
 CSS = """
 header{padding:24px 20px 0;max-width:1100px;margin:0 auto}
-.pitch{max-width:760px;margin:16px 0 0;font-size:20px;line-height:1.45}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px}
+header h1{margin:26px 0 0;font-size:clamp(34px,5.2vw,58px);line-height:1.05}
+.pitch{max-width:820px;margin:12px 0 0;font-size:20px;line-height:1.45}
+.goRow{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:20px 0 0} #go{min-height:64px;padding:0 30px;border-radius:20px;font-size:24px}
+#goSay{flex:1;min-width:230px;font-size:18px;font-weight:700;color:var(--muted)} #goSay b{color:var(--sun)}
 main{max-width:1100px;margin:0 auto;padding:20px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:20px 0 20px}
-@media(max-width:600px){.stats{grid-template-columns:repeat(3,1fr);gap:8px}.stat{padding:10px 4px;border-radius:16px}.stat b{font-size:26px}.stat span{font-size:11px;letter-spacing:.04em}.pitch{font-size:17px}}
+@media(max-width:600px){.stats{grid-template-columns:repeat(3,1fr);gap:8px}.stat{padding:10px 4px;border-radius:16px}.stat b{font-size:26px}.stat span{font-size:11px;letter-spacing:.04em}.pitch{font-size:17px} header{padding-top:16px} header h1{margin-top:18px} .goRow{margin-top:14px} #go{width:100%}}
 .stat{background:var(--panel);border-radius:22px;padding:16px;text-align:center}
 .stat b{display:block;font-family:'Fredoka',sans-serif;font-size:40px;color:var(--sun)} .stat span{font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 main h2{margin-top:28px;font-size:28px} main h2:first-child{margin-top:0}
@@ -86,8 +90,8 @@ th{color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.08
 .party figure.wide{grid-column:1/-1} .party figure.wide img{max-height:none}
 .party figcaption{font-size:15px;line-height:1.4;padding:0 4px 4px} .party figcaption b{display:block;color:var(--sun);font-size:13px;letter-spacing:.08em;text-transform:uppercase}
 #hearRow{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:14px 0 4px} #heard{font-size:20px;font-weight:800;color:var(--sun)}
-.links{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0 0;font-weight:800} .links a{color:var(--sun)}
-.aside{max-width:760px;margin:10px 0 0;color:var(--muted);font-size:16px}
+.links{display:flex;flex-wrap:wrap;gap:8px 18px;margin:0;font-weight:800;font-size:16px} .links a{color:var(--sun)}
+.hits>summary{cursor:pointer;font-family:'Fredoka','Nunito',sans-serif;font-weight:600;font-size:24px;margin:28px 0 10px}
 .ok{color:var(--mint)} td.burst{background:none;color:var(--coral);font-weight:800;animation:none} footer{padding:28px 20px;text-align:center;color:var(--muted);font-size:14px}
 """
 
@@ -202,7 +206,7 @@ def page(host=""):
            e(x["name"]) + won(x),
            e(x["reason"]), seen_note(x), rewind_note(x) + memory_note(x),
            "<p>" + keep_link(x, "See the last page that survived") + "</p>" if keep_link(x, "x") else "")
-        for x in bursts[:24]) or "<p>No bursts yet. Give it time.</p>"
+        for x in bursts[:9]) or "<p>No bursts yet. Give it time.</p>"
 
     def who(x):
         if x.get("player"):
@@ -235,8 +239,7 @@ def page(host=""):
             since = out
         note = ("The AI's allowance ran out on %s. Until it is topped up, the house builds every wish from its own "
                 "party box. The same real check and rewind still run." % since)
-        aside = ("<p class=\"aside\">Right now the AI's allowance has run out (since %s), so the house builds every wish from "
-                 "its own party box. The check, the burst and the rewind are as real as ever.</p>" % e(since))
+        aside = (" The AI's allowance ran out on %s. Until it is back, the house does the host's chores and the guests' wishes too." % e(since))
     elif why:
         note = "The AI is resting right now (%s), so the house builds every turn from its own party box." % why
     elif turns:
@@ -259,14 +262,13 @@ def page(host=""):
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Burst</title>""" + card + """
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
 <link href="/look.css" rel="stylesheet"><style>%s</style></head><body>
-<header><a class="brand" href="/">Burst</a>
-<p class="pitch"><b>Burst is a personal party agent that knows everyone's taste.</b> Give it one chore. Alone, it gets a live
-page ready with something for each guest, and wraps the right cake, cookie or pet for the right person. When a step breaks the page,
-its whole computer goes back in time. Then friends join by phone, and <b>whoever bursts the page wins</b>.</p>
-%s
-<p class="links"><a href="#chores">Give it a chore</a><a href="#corner">Burst the page</a><a href="#party">See a party</a><a href="https://github.com/N-45div/Burst" rel="noopener">Source</a></p></header>
+<header><div class="top"><a class="brand" href="/">Burst</a>
+<nav class="links"><a href="#chores">Give it a chore</a><a href="#party">See a party</a><a href="https://github.com/N-45div/Burst" rel="noopener">Source</a></nav></div>
+<h1>Decorate this page until it breaks.</h1>
+<p class="pitch">Then its whole computer goes back in time. <b>Burst is a personal party agent:</b> the host gives it one chore, and it
+decorates the party page by itself, with something for each guest. Then friends join from their phones, and whoever breaks the page wins.</p>
+<div class="goRow"><button id="go" type="button">Add a decoration</button><span id="goSay" aria-live="polite">It breaks when the big words are covered.</span></div></header>
 <main>
-<h2>The page, live</h2>
 <div class="playrow">
 <div class="left"><div class="stage"><span class="live"><i></i>LIVE</span><iframe id="live" src="/tree/" sandbox="allow-scripts" title="the live page being decorated"></iframe></div>
 <div class="card" id="knows"><small>I keep a taste card for everyone. These three people are made up:</small><ul class="tastes" id="tastes"></ul></div></div>
@@ -277,11 +279,11 @@ its whole computer goes back in time. Then friends join by phone, and <b>whoever
 <div class="ideas chores" id="cPick">%s</div>
 <p class="err" id="cErr" role="alert"></p>
 <div id="cList"></div>
-<small>The host types any chore, about their own guests, and the AI plans it when it has allowance. A visitor's chore is about made-up people, and is always planned and built by the house, so it costs nothing. The gifts are on a screen. “Make it real” finds a real shop on the map and practises the payment: nothing is bought.</small>
+<small>Your chore here is about made-up people. “The house” does it: Burst's own plain rules and pictures, not the AI.%s “Make it real” is only practice: nothing is bought.</small>
 </section>
 <section class="card" id="corner" aria-live="polite">
-<div class="label">Or be the one who breaks it</div>
-<div class="big" id="vStatus">Pick a decoration. Try to cover the sign!</div>
+<div class="label">Or choose the decoration yourself</div>
+<div class="big" id="vStatus">Pick a decoration. Try to cover the big words!</div>
 <div class="ideas" id="vIdeas"></div>
 <p class="err" id="vErr"></p>
 <div id="vLast"></div>
@@ -296,25 +298,25 @@ its whole computer goes back in time. Then friends join by phone, and <b>whoever
 <div class="stat"><b id="sBursts">%d</b><span>bursts</span></div>
 <div class="stat"><b id="sRewind">%s</b><span>last rewind</span></div>
 </div>
-<p class="card how"><b>Two Fly.io Sprites.</b><span>The Tree: the page the AI writes on, with no keys and no way out to the internet.</span>
+<p class="card how"><b>Two Fly.io Sprites.</b><span>The Tree: the page that gets decorated and wrecked, with no keys and no way out to the internet.</span>
 <span>The Keeper: the agent, this page and three Sprites connectors (Ollama, Pinecone, Deepgram), with no keys either.</span>
 <span>%d bursts so far, the ones in our own tests too. A rewind only counts when the Tree's files match the clean copy.</span></p>
 <p>Playing with friends? <a href="/play">Join a room</a> with the code from your host.</p>
 %s
 <h2>The album of bursts</h2><div class="album" id="album">%s</div>
-<h2>Every hit</h2>
+<details class="hits"><summary>Every hit</summary>
 <p id="whoPlayed"><small>%s</small></p>
-<div class="scroll"><table id="rows"><tr><th>When (UTC)</th><th>Round</th><th>Hit</th><th>Decoration</th><th>By</th><th>Result</th></tr>%s</table></div>
+<div class="scroll"><table id="rows"><tr><th>When (UTC)</th><th>Round</th><th>Hit</th><th>Decoration</th><th>By</th><th>Result</th></tr>%s</table></div></details>
 </main>
 <footer>%s Two Fly.io Sprites. One gets wrecked, one keeps the score. Nothing on this page calls a model or Deepgram.</footer>
 <script src="/rewind.js"></script><script src="/chore.js"></script><script src="/real.js"></script>
 <script>%s</script>
-</body></html>""" % (CSS, aside, "".join('<button class="quiet" type="button" data-n="%d">%s</button>' % (n, e(t)) for n, t in enumerate(chore.SAMPLES)), s["round"], s["hits"], s["record"], s["bursts"], e(restore), s["bursts"], party_part(), cards, e(who_played(events)), rows, e(note),
+</body></html>""" % (CSS, "".join('<button class="quiet" type="button" data-n="%d">%s</button>' % (n, e(t)) for n, t in enumerate(chore.SAMPLES)), aside, s["round"], s["hits"], s["record"], s["bursts"], e(restore), s["bursts"], party_part(), cards, e(who_played(events)), rows, e(note),
                      SHOW_JS.replace("__IDEAS__", json.dumps(housekit.IDEAS)).replace("__SAID__", json.dumps(samples.LINES)).replace("__TASTES__", json.dumps(taste.cards(taste.EXAMPLE))))
 
 
-PITCH = ("A personal party agent that knows everyone's taste. Give it one chore: it gets your party page ready alone, wraps the right "
-         "cake, cookie or pet for each person, and rewinds its whole computer when it breaks something. On Fly.io Sprites.")
+PITCH = ("Decorate the page with your friends until it breaks. Then its whole computer goes back in time. "
+         "A personal party agent, on Fly.io Sprites.")
 
 SHOW_JS = r"""
 const IDEAS = __IDEAS__;
@@ -339,7 +341,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp
 // The check judges the page on a 1280 by 720 screen. Show exactly that picture, shrunk to fit.
 function fit() { document.querySelectorAll('.stage').forEach(s => { const f = s.querySelector('iframe'); if (f) f.style.transform = 'scale(' + s.clientWidth / 1280 + ')'; }); }
 addEventListener('resize', fit); fit();
-let lastT = 0, score = '', seenOnce = false, sending = false;
+let goErr = '', goLine = '', goNew = -1e9, goTimer = 0, lastT = 0, score = '', seenOnce = false, sending = false;
 // The album and the table are drawn again; the live page too, but never while the Tree is being put back.
 function fresh(stuck) { if (!stuck) $('live').src = '/tree/?t=' + Date.now(); redraw(); }
 function deal() {      // six of the house's ideas; a new hand after every hit
@@ -349,13 +351,35 @@ function deal() {      // six of the house's ideas; a new hand after every hit
 }
 $('vIdeas').onclick = async e => {
   const b = e.target.closest('button'); if (!b || sending) return;
-  sending = true; $('vErr').textContent = '';
+  sending = true; $('vErr').textContent = goErr = '';
   try {
     const r = await fetch('/api/hit', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({idea: b.textContent})});
-    if (!r.ok) $('vErr').textContent = ((await r.json().catch(() => ({}))).error) || 'That did not work.';
-  } catch (err) { $('vErr').textContent = 'The page lost its connection. Try again.'; }
+    if (!r.ok) $('vErr').textContent = goErr = ((await r.json().catch(() => ({}))).error) || 'That did not work.';
+  } catch (err) { $('vErr').textContent = goErr = 'The page lost its connection. Try again.'; }
+  clearTimeout(goTimer);
+  if (goErr) { $('goSay').textContent = goErr; goLine = ''; goTimer = setTimeout(() => { goErr = ''; }, 8000); }      // said at once, also with no connection
   sending = false; tick();
 };
+// The big button at the top takes one of the six ideas below, so a first press needs no choosing.
+$('go').onclick = () => { const b = $('vIdeas').querySelector('button:not([disabled])'); if (b) b.click(); };
+function sayGo(v, working, chores, full) {       // one line beside it: what is happening, or how the last one ended
+  const l = performance.now() - goNew < 120000 && v.last || {}, n = v.hits;
+  const back = v.rewind && v.rewind.rewinding || working && v.rewinding;
+  const on = v.stuck ? 'The page is not clean yet. The next turn puts it back first.'
+    : (n ? n + (n === 1 ? ' decoration is' : ' decorations are') + ' on it. ' : 'The page is clean right now. ') +
+      'It breaks when the big words are covered' + (n < 5 ? ', usually after 4 or 5 decorations.' : '. Any moment now!');
+  const line = v.party ? 'A party is on right now. Watch it live.' : chores ? 'Burst is doing a chore. Your turn comes after.'
+    : back ? '<b>BURST!</b> The whole computer is going back in time...'
+    : working ? 'Adding “' + esc(v.building.idea) + '”, a ready-made decoration. Then a real browser checks the page.'
+    : goErr ? esc(goErr)
+    : full ? 'That is all for today. It starts again at midnight UTC.'
+    : l.kind === 'burst' ? '<b>BURST!</b> “' + esc(l.name) + '” broke the page. Whoever added it wins!' +
+      (l.restored === false ? ' The rewind did not work this time. The next turn tries again.' : ' The whole computer went back in time in ' + esc(l.restore_s) + ' s.')
+    : l.kind === 'hit' && l.round === v.round && !v.stuck ? '<b>Not broken yet.</b> ' + on
+    : l.why ? '<b>Nothing was added.</b> ' + esc(l.why)
+    : on;
+  if (line !== goLine) $('goSay').innerHTML = goLine = line;
+}
 // A chore: one press, then Burst works through its own list, alone. The list is the Keeper's, step by step.
 let choreMine = '', choreOn = '';
 $('face').innerHTML = burstFace('idle');
@@ -399,7 +423,7 @@ function drawLast(l) {
   } else {
     box.className = '';
     box.innerHTML = l.kind === 'hit' ? '<p><b class="good">Hit ' + esc(l.hit) + ' held.</b> The house built “' + esc(l.name) + '”. Go again: every hit is bolder.</p>'
-                                     : '<p><b>No hit.</b> ' + esc(l.why) + '</p>';
+                                     : '<p><b>Nothing was added.</b> ' + esc(l.why) + '</p>';
   }
 }
 function drawBurst(b) {     // nothing has happened here yet: the newest real burst, so a first look shows what one is
@@ -432,15 +456,17 @@ async function tick() {
   if (!seenOnce && v.burst && !(v.last && Date.now() / 1000 - v.last.t < 120)) drawBurst(v.burst);
   if (v.last && v.last.t !== lastT) {
     lastT = v.last.t;
-    if (seenOnce || Date.now() / 1000 - v.last.t < 120) drawLast(v.last);     // not a stranger's result from hours ago
+    if (seenOnce || Date.now() / 1000 - v.last.t < 120) { drawLast(v.last); goNew = performance.now(); }     // not a stranger's result from hours ago
     if (seenOnce) { deal(); look = true; }
   }
   const working = v.status === 'working' && v.building, full = v.left_today === 0;
   const chores = v.chore_host || choreLive(v.chore);
   $('vStatus').textContent = v.party ? 'A party is on. Watch it live.' : chores ? 'It is doing a chore. Your turn comes after.' : working ? 'The house is building “' + v.building.idea + '”...'
     : full ? 'That is all the visitor hits for today. They start again at midnight UTC.'
-    : v.wait ? 'Next hit in ' + v.wait + ' s' : 'Pick a decoration. Try to cover the sign!';
+    : v.wait ? 'Next hit in ' + v.wait + ' s' : 'Pick a decoration. Try to cover the big words!';
   $('vIdeas').querySelectorAll('button').forEach(b => { b.disabled = !!(v.party || chores || working || v.wait || full); });
+  $('go').disabled = !!(v.party || chores || working || v.wait || full);
+  sayGo(v, working, chores, full);
   // A burst is counted before its rewind is done. "stuck" and "rewinding" are part of the score here, so the
   // page looks once when the burst is counted (the album), and once more when the rewind has ended: the
   // live page too if the Tree is clean, only the album if the rewind did not work.
