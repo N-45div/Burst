@@ -4,6 +4,8 @@
 
 ### [▶ Play it now](https://burst-keeper-bizim.sprites.app) (no sign-up)
 
+Source: [github.com/N-45div/Burst](https://github.com/N-45div/Burst)
+
 ![The public page on a computer, and on a phone just after a burst](docs/show-page.jpg)
 
 *The public page on 31 Dec, played by one of our own tests. On the computer it still holds. On the phone it has just burst, and its computer is back.*
@@ -200,7 +202,7 @@ Only the host screen (signed in, or opened with the host's secret link) can make
 
 These are the calls that set up the live one. They were run once, by hand. Nobody has replayed them from zero yet.
 
-1. Put a Sprites token in `.env` (see `scripts/sp.sh`). It stays on your own computer. No token goes onto a Sprite.
+1. Clone [github.com/N-45div/Burst](https://github.com/N-45div/Burst). Put a Sprites token in `.env` (see `scripts/sp.sh`). It stays on your own computer. No token goes onto a Sprite.
 2. Make the two Sprites and label them:
    `bash scripts/sp.sh POST /sprites '{"name":"burst-tree"}'`, the same for `burst-keeper`, then
    `bash scripts/sp.sh PUT /sprites/burst-tree '{"labels":["tree"]}'` and `bash scripts/sp.sh PUT /sprites/burst-keeper '{"labels":["keeper"]}'`.
