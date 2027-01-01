@@ -30,6 +30,7 @@ SPEND = os.path.join(HERE, "data", "ai_spend.json")
 # The AI's allowance is the host's money. So the AI is asked at most DAY_CALLS times a UTC day, for everything
 # (party wishes, lone turns, finding a town), and alone it builds at most one turn an hour: parties come first.
 DAY_CALLS = 150
+VISITOR_DAY = 40       # a stranger on the public page may ask the AI this many times a UTC day
 LONE_GAP = 3600
 LONE_SLACK = 300                      # the 15-minute turns start a few seconds apart: the hourly one must not slip
 COUNTING = threading.Lock()
@@ -71,8 +72,13 @@ Rules for the code:
 - At most 60 lines."""
 
 
+_CONN = {"at": 0.0, "val": None}       # the last look at the connectors, so a page that asks often does not ask again
+
+
 def connected():
     """(gateway address, model) of the AI this Sprite may use, or (None, MODEL) when there is none."""
+    if _CONN["val"] is not None and time.time() - _CONN["at"] < 20:
+        return _CONN["val"]
     try:
         with urllib.request.urlopen(GATEWAY_LIST, timeout=10) as r:
             data = json.load(r)
@@ -87,10 +93,13 @@ def connected():
         elif c.get("provider") == "custom_api" and re.search(r"grok|\bx\.ai\b", json.dumps(c).lower()):
             found["grok"] = c["gateway_base_url"].rstrip("/")
     if found.get("grok") and (not CHOSEN or CHOSEN.startswith("grok")):
-        return found["grok"], CHOSEN or GROK
-    if found.get("ollama") and not CHOSEN.startswith("grok"):
-        return found["ollama"], CHOSEN or OLLAMA
-    return None, MODEL
+        val = found["grok"], CHOSEN or GROK
+    elif found.get("ollama") and not CHOSEN.startswith("grok"):
+        val = found["ollama"], CHOSEN or OLLAMA
+    else:
+        val = None, MODEL
+    _CONN["at"], _CONN["val"] = time.time(), val
+    return val
 
 
 def for_grok(request):
@@ -185,18 +194,19 @@ def spent():
     try:
         s = json.load(open(SPEND, encoding="utf-8"))
         if s.get("day") != today():
-            return {"day": today(), "calls": 0, "lone_at": float(s.get("lone_at", 0))}
-        return {"day": today(), "calls": int(s.get("calls", 0)), "lone_at": float(s.get("lone_at", 0))}
+            return {"day": today(), "calls": 0, "lone_at": float(s.get("lone_at", 0)), "visitor_calls": 0}
+        return {"day": today(), "calls": int(s.get("calls", 0)), "lone_at": float(s.get("lone_at", 0)),
+                "visitor_calls": int(s.get("visitor_calls", 0))}
     except FileNotFoundError:
-        return {"day": today(), "calls": 0, "lone_at": 0}
+        return {"day": today(), "calls": 0, "lone_at": 0, "visitor_calls": 0}
     except Exception:
         try:
             written = time.strftime("%Y-%m-%d", time.gmtime(os.path.getmtime(SPEND)))
         except OSError:
             written = today()
         if written != today():
-            return {"day": today(), "calls": 0, "lone_at": 0}
-        return {"day": today(), "calls": DAY_CALLS, "lone_at": time.time()}
+            return {"day": today(), "calls": 0, "lone_at": 0, "visitor_calls": 0}
+        return {"day": today(), "calls": DAY_CALLS, "lone_at": time.time(), "visitor_calls": VISITOR_DAY}
 
 
 @contextlib.contextmanager
@@ -240,6 +250,27 @@ def spend(add_calls=0, **change):
 def lone_due():
     """True when the AI may build a turn alone: the last one it built alone was about an hour ago or more."""
     return time.time() - spent()["lone_at"] >= LONE_GAP - LONE_SLACK
+
+
+def visitor_left():
+    """How many visitor hits may still ask the AI today."""
+    return max(0, VISITOR_DAY - spent().get("visitor_calls", 0))
+
+
+def visitor_ready():
+    """True when a visitor hit may ask the AI now. Spends nothing.
+    While the allowance is marked used up, visitors do not wait on a retry: the house builds."""
+    if visitor_left() <= 0 or allowance_out():
+        return False
+    return bool(available()[0])
+
+
+def take_visitor():
+    """Count one visitor question against today's visitor share. False when that share is used up."""
+    with counting():
+        if spent().get("visitor_calls", 0) >= VISITOR_DAY:
+            return False
+        return spend(visitor_calls=spent().get("visitor_calls", 0) + 1)
 
 
 def available():

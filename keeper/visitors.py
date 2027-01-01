@@ -1,8 +1,8 @@
 """A visitor with no room code may hit the piñata too. Runs inside the Keeper's web server.
 
-A visitor's hit is always built by the house's party box, never by the AI. So a stranger on the
-public page can never spend the AI's allowance. They pick one of the house's own ideas: no words
-typed by a stranger ever reach the page.
+A visitor picks one of the house's own ideas: no words typed by a stranger ever reach the page.
+The AI writes that hit when it can be reached and the visitor's daily share is left. Else the
+house builds it from its party box. A visitor never asks the memory.
 
 One hit at a time, a short wait between hits, and a cap for each day. A party always comes first.
 """
@@ -13,6 +13,7 @@ import threading
 import time
 
 import chore
+import decorators
 import housekit
 import room
 
@@ -29,7 +30,7 @@ class Refused(Exception):
 
 
 def hit(idea, test=False):
-    """A visitor picked one of the house's ideas. The house starts building it.
+    """A visitor picked one of the house's ideas. The Keeper starts building it.
     `test`: the hit came from the Keeper itself, so from one of our own tests, and it is written down as one."""
     with LOCK:
         if idea not in housekit.IDEAS:
@@ -70,7 +71,8 @@ def play(idea, test=False):
             last = {"kind": "hit" if e["ok"] else "burst", "idea": idea, "t": time.time(), "name": e["name"],
                     "hit": e["hit"], "round": e["round"], "reason": e.get("reason", ""), "shot": e.get("shot", ""),
                     "restore_s": e.get("restore_s"), "restored": e.get("restored"), "survived": e.get("survived"),
-                    "keep": e.get("keep", ""), "undid": e.get("undid") or 0}
+                    "keep": e.get("keep", ""), "undid": e.get("undid") or 0, "by": e.get("by", ""),
+                    "fallback": e.get("fallback", ""), "fingerprint": e.get("fingerprint") or ""}
     except Exception as e:
         print("visitor turn failed:", repr(e)[:200], flush=True)
     finally:
@@ -87,6 +89,8 @@ def view():
     out["party"] = bool(room.current())
     # A visitor's chore is shown whole. The host's is only said to be going on: never what it is about.
     out["chore"], out["chore_host"], out["closed"] = chore.view(chore.VISITOR), chore.due(), bool(chore.private())
+    out["ai_ready"] = decorators.visitor_ready()
+    out["ai_left"] = decorators.visitor_left()
     try:
         s = json.load(open(room.STATE, encoding="utf-8"))
         # "stuck" is true while the Tree is being rewound, and after a rewind that did not work.

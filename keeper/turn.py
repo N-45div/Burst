@@ -554,11 +554,30 @@ def still_asleep(state):
     return u["n"] >= 3 or time.time() - u["since"] > 600
 
 
+def visitor_decoration(state, page_html, wish, player):
+    """A stranger's hit: the AI writes one of the house ideas when it can, else the house."""
+    if decorators.visitor_ready() and decorators.take_visitor():
+        deco = decorators.next_decoration(state, page_html, wish, None, player)
+        if not deco.get("fallback"):
+            return deco
+        why = deco["fallback"]
+    elif decorators.visitor_left() <= 0:
+        why = "visitors have used today's share of the AI"
+    elif decorators.allowance_out():
+        why = "the AI's allowance is used up"
+    else:
+        why = decorators.available()[1] or "the AI was not asked"
+    deco = housekit.wish_decoration(wish, state, player, bolder=2)
+    deco["fallback"] = why
+    return deco
+
+
 def turn(wish=None, player=None, city=None, visitor=False, test=False):
     """One turn. With a wish it is a party turn; without one the AI plays alone.
 
-    A visitor's turn is a hit from the public page: one of the house's own ideas, always built
-    by the house. It never asks the AI or the memory, so a stranger cannot spend anything.
+    A visitor's turn is a hit from the public page: one of the house's own ideas. The AI writes
+    it when it can be reached and the visitor's daily share is left. Else the house builds it.
+    A visitor never types free words, and never asks the memory.
     `test`: the Keeper's own test asked for it. The score says so, and so does the public page.
     """
     os.makedirs(SHOTS, exist_ok=True)
@@ -617,8 +636,7 @@ def turn(wish=None, player=None, city=None, visitor=False, test=False):
     code = page_code
     try:
         if visitor:
-            deco = housekit.wish_decoration(wish, state, player, bolder=2)
-            deco["fallback"] = "a visitor's hit is always built by the house"
+            deco = visitor_decoration(state, page_html if code == 0 else "", wish, player)
         else:
             deco = decorators.next_decoration(state, page_html if code == 0 else "", wish, past, player)
     except Exception as e:

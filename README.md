@@ -16,7 +16,7 @@ Burst is a **personal party agent**. It does the work around a party for the hos
 
 ![Six moments from our AI test rounds, three of them bursts](docs/model-rounds.jpg)
 
-*Written by AI models in our test rounds on 26 Dec. Every decoration here is code that a model wrote into the live page. The AI's allowance ran out on 28 Dec. Since then Burst's own hand-written party box builds everything, and the page says so. [What is not real yet](#what-is-not-real-yet).*
+*Written by AI models in our test rounds on 26 Dec. Every decoration here is code that a model wrote into the live page. The AI's allowance ran out on 28 Dec. While it is out, Burst's own hand-written party box builds the decorations, and the page says so. A stranger on the public page can ask the AI for one of six ideas when it is back. [What is not real yet](#what-is-not-real-yet).*
 
 Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) (26 Dec 2026 to 1 Jan 2027). It lives on two Fly.io Sprites and uses three Sprites connectors: Ollama, Pinecone and Deepgram. [Why it needs Sprites](#why-this-needs-sprites).
 
@@ -33,16 +33,16 @@ On our live copy the host is us. So you can break the page and try a ready-made 
 | What it uses | What for | Where in the code |
 |---|---|---|
 | **Fly.io Sprites** | Two. The **Tree** holds the party page, gets wrecked and goes back to a checkpoint. The **Keeper** runs the agent and checks the page. Neither one holds a partner key. | [turn.py](keeper/turn.py), [chore.py](keeper/chore.py) |
-| **Ollama** (connector) | The AI. It wrote decorations as code until its allowance ran out on 28 Dec. It is also built to plan the host's chores, but that part has only been tried with a pretend AI | [decorators.py](keeper/decorators.py), [chore.py](keeper/chore.py) |
+| **Ollama** (connector) | The AI. It writes decorations as code when it can be reached. Grok is used when that custom API is connected, else Ollama. It is also built to plan the host's chores, but that part has only been tried with a pretend AI | [decorators.py](keeper/decorators.py), [chore.py](keeper/chore.py) |
 | **Pinecone** (connector) | The guest book answers by meaning: "who brought something cold?" finds the snowman | [memory.py](keeper/memory.py) |
 | **Deepgram** (connector) | The big screen speaks, with captions. A guest can say a wish instead of typing it | [voice.py](keeper/voice.py) |
 | **WorkOS** | Only the host signs in. No WorkOS secret is stored anywhere | [signin.py](keeper/signin.py) |
 
 ### What is not real yet
 
-- **The public demo never asks an AI.** What you press there is always planned and built by Burst's own plain rules and hand-written pictures. The page calls that "the house". The check, the burst and the rewind are real.
+- **A stranger on the public page picks one of six ideas.** The AI writes that decoration when it can be reached, up to 40 times a UTC day. After that, or when the AI is away, the house builds it from its own party box. A stranger never types free words onto the page. The public chores are still planned and built by the house. The check, the burst and the rewind are real.
 - **No real party has been played.** Every guest so far is made up and played by our own tests. The public page calls them "a test guest".
-- **The host's AI ran out of allowance on 28 Dec.** Before that it wrote the decorations as real code: in its first night alone it took 55 turns, and 8 of them broke the page. Chores were built later, so the AI's part in a chore has only been tried with a pretend AI. Until the allowance is back, the house does the host's work too, and the page says so.
+- **The host's AI ran out of allowance on 28 Dec, and a check on 1 Jan still found it used up.** Before that it wrote the decorations as real code: in its first night alone it took 55 turns, and 8 of them broke the page. Chores were built later, so the AI's part in a chore has only been tried with a pretend AI. Until the allowance is back, the house does the host's work and the visitors' hits too, and the page says so.
 - **"Make it real", a button on each gift, is a rehearsal.** The shops are real places on a map, but no shop is contacted. The payment goes to Burst's own practice till, not to a payment company.
 
 ## How it is built
@@ -123,7 +123,7 @@ A chore that is cut off goes on from its last ticked step, because the list is o
 
 ## No room code? Play alone
 
-A visitor who is alone can break the page too. The big button at the top adds a decoration for you. Beside the live page you can choose one of six yourself, and see the last real burst: its photo, why it burst and how fast the Tree came back. The house builds each one into the live page. Keep going until the page bursts and the computer goes back in time. A visitor's hit never asks the AI, so it costs nothing, and no words typed by a stranger ever reach the page.
+A visitor who is alone can break the page too. The big button at the top adds a decoration for you. Beside the live page you can choose one of six yourself, and see the last real burst: its photo, why it burst, how fast the Tree came back, and the fingerprint of its files. The AI writes each one when it can; else the house. Keep going until the page bursts and the computer goes back in time. A visitor may ask the AI at most 40 times a UTC day, and no words typed by a stranger ever reach the page.
 
 When a page bursts, the last version that survived is kept. The burst card links to it, so the people who built it can keep it.
 
@@ -141,7 +141,7 @@ What it asks for: a first name, what the guest says they are, a city, and it kee
 
 A guest's name is shown only inside the party room. The public page says "a guest asked". Only the host can ask the book. One button wipes it (close the room first), with the taste cards, the host's chores, their finished pages and the gifts, and the same button takes the guests' wishes, photos, kept pages and the party's sign words out of the public hit list. If that is cut off halfway, the next turn outside a party finishes it, always before a new party starts. When a party ends, its page comes off the live page: nobody else adds to it.
 
-When no party is on and there is no chore to do, the Christmas tree gets one decoration every 15 minutes. While the AI has allowance, it builds one of them an hour and the house builds the others, so the allowance is kept for chores and parties. The AI is asked at most 150 times a day in all; after that the house builds everything until the next day. The footer of the public page says how many of today's turns the AI built, or that its allowance has run out.
+When no party is on and there is no chore to do, the Christmas tree gets one decoration every 15 minutes. While the AI has allowance, it builds one of them an hour and the house builds the others, so the allowance is kept for chores and parties. The AI is asked at most 150 times a day in all; after that the house builds everything until the next day. Of those, a stranger on the public page may ask at most 40. The footer of the public page says how many of today's turns the AI built, or that its allowance has run out.
 
 ## The voice (Deepgram)
 
@@ -180,7 +180,7 @@ Only the host screen (signed in, or opened with the host's secret link) can make
 | `keeper/check.py` | The check, in a real headless browser |
 | `keeper/room.py`, `keeper/pages/` | The party room, the phone page and the host screen |
 | `keeper/web.py` | The web server on port 8080: the show page, `/play`, `/host` and the `/tree/` pass-through |
-| `keeper/visitors.py` | The corner of the show page where a visitor with no room code can hit it |
+| `keeper/visitors.py` | The corner of the show page where a visitor with no room code can hit it, with one of six ideas |
 | `keeper/pages/qr.js`, `sound.js`, `rewind.js`, `chore.js` | A small QR code maker, the game sounds (no libraries, no audio files), the rewind panel over the live page, and Burst's face with its to-do list |
 | `keeper/pages/look.css` | The look of every screen |
 | `keeper/places.py` | A typed city becomes a spot on the map |

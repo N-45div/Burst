@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Show page test. Runs ON THE KEEPER. A stranger with no room code and no secret hits the piñata
-from the public page, alone, until it really bursts. No AI is asked at any point.
+from the public page, alone, until it really bursts. A visitor picks one of the house's ideas.
+The AI may write that hit when it can be reached; else the house builds it.
 
 Usage: python3 showtest.py
 """
@@ -128,6 +129,7 @@ def main():
 
         started = time.time()
         seen = page.evaluate("lastT")
+        ai_ready = bool(decorators.visitor_ready())
         page.wait_for_function("!document.getElementById('go').disabled", timeout=30000)
         page.click("#go")                         # the first one with the big button at the top, the rest by hand
         page.wait_for_function("document.getElementById('vStatus').textContent.includes('building') || lastT !== %r" % seen, timeout=15000)
@@ -142,7 +144,14 @@ def main():
         shown = [e for e in call("/state.json")[1]["events"] if e.get("wish")]
         check("this test's own hit is marked as a test, in the score and on the public page", bool(mine) and mine[-1].get("test") is True
               and shown[-1].get("player") == "a test visitor" and "A test visitor asked" in urllib.request.urlopen(BASE + "/", timeout=30).read().decode())
-        check("the house built it, and the AI was not asked", bool(mine) and bool(mine[-1].get("fallback")) and "ai" not in mine[-1] and asked_at() == before)
+        last = mine[-1] if mine else {}
+        if ai_ready:
+            check("a stranger's hit asked the AI, or the house said why it could not",
+                  bool(last.get("ai")) or bool(last.get("fallback")), last.get("by") or last.get("fallback") or "")
+            check("the result names who built it", "built" in text.lower(), text[:70].replace("\n", " "))
+        else:
+            check("with the AI away, the house built it and the AI was not asked",
+                  bool(last.get("fallback")) and "ai" not in last and asked_at() == before, last.get("fallback", ""))
 
         hits, burst = 1, "BURST" in text
         while not burst and hits < 18:
@@ -160,8 +169,10 @@ def main():
         took = time.time() - started
         check("a stranger alone plays to a real burst", burst, "%d hits in %.0f s" % (hits, took))
         if burst:
-            check("the burst card shows the photo and the rewind", "went back in time" in text and "they match" in text and page.locator("#vLast img").count() == 1,
-                  text[:60].replace("\n", " "))
+            check("the burst card shows the photo, the rewind, and the Sprite proof",
+                  "went back in time" in text and "they match" in text and "no keys" in text.lower()
+                  and page.locator("#vLast img").count() == 1,
+                  text[:80].replace("\n", " "))
             shown = page.locator(".stage .rewind").count() and page.locator(".stage .rewind").is_visible()
             panel = page.inner_text(".stage .rewind") if shown else ""
             log = page.evaluate("rwLog")
@@ -198,7 +209,12 @@ def main():
             check("the score on the page moved by itself", page.inner_text("#sBursts") == str(s["bursts"]), page.inner_text("#sBursts"))
             page.wait_for_timeout(1500)
         check("the page is not wider than the screen", page.evaluate("document.documentElement.scrollWidth") <= 1280)
-        check("the AI was never asked in the whole round", asked_at() == before)
+        if not ai_ready:
+            check("the AI was never asked in the whole round", asked_at() == before)
+        else:
+            check("a stranger's round stayed inside the visitor share",
+                  decorators.spent().get("visitor_calls", 0) <= decorators.VISITOR_DAY,
+                  str(decorators.spent().get("visitor_calls", 0)))
 
         phone = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, device_scale_factor=2).new_page()
         phone.on("pageerror", lambda e: errors.append("phone: " + str(e)[:120]))
