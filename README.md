@@ -18,7 +18,7 @@ Burst is a **personal party agent**. It does the work around a party for the hos
 
 ![Six moments from our AI test rounds, three of them bursts](docs/model-rounds.jpg)
 
-*Written by AI models in our test rounds on 26 Dec. Every decoration here is code that a model wrote into the live page. The AI's allowance ran out on 28 Dec. While it is out, Burst's own hand-written party box builds the decorations, and the page says so. A stranger on the public page can ask the AI for one of six ideas when it is back. [What is not real yet](#what-is-not-real-yet).*
+*Written by AI models in our test rounds on 26 Dec. Every decoration here is code that a model wrote into the live page. The Ollama allowance ran out on 28 Dec. On 1 Jan a visitor asked for fireworks, and Grok wrote “booming night-sky fireworks” into the live page. [What is not real yet](#what-is-not-real-yet).*
 
 Burst is an entry for the Fly.io [Hack-mas](https://fly.io/hackmas/) (26 Dec 2026 to 1 Jan 2027). It lives on two Fly.io Sprites and uses three Sprites connectors: Ollama, Pinecone and Deepgram. [Why it needs Sprites](#why-this-needs-sprites).
 
@@ -35,7 +35,7 @@ On our live copy the host is us. So you can break the page and try a ready-made 
 | What it uses | What for | Where in the code |
 |---|---|---|
 | **Fly.io Sprites** | Two. The **Tree** holds the party page, gets wrecked and goes back to a checkpoint. The **Keeper** runs the agent and checks the page. Neither one holds a partner key. | [turn.py](keeper/turn.py), [chore.py](keeper/chore.py) |
-| **Ollama** (connector) | The AI. It writes decorations as code when it can be reached. Grok is used when that custom API is connected, else Ollama. It is also built to plan the host's chores, but that part has only been tried with a pretend AI | [decorators.py](keeper/decorators.py), [chore.py](keeper/chore.py) |
+| **Grok, or Ollama** (connectors) | The AI. Grok writes decorations as code when its custom API connector is there; else Ollama. On 1 Jan a visitor pressed Add a decoration, and Grok (`grok-4.7`) wrote “booming night-sky fireworks”. Chore planning by the AI has only been tried with a pretend AI | [decorators.py](keeper/decorators.py), [chore.py](keeper/chore.py) |
 | **Pinecone** (connector) | The guest book answers by meaning: "who brought something cold?" finds the snowman | [memory.py](keeper/memory.py) |
 | **Deepgram** (connector) | The big screen speaks, with captions. A guest can say a wish instead of typing it | [voice.py](keeper/voice.py) |
 | **WorkOS** | Only the host signs in. No WorkOS secret is stored anywhere | [signin.py](keeper/signin.py) |
@@ -44,7 +44,7 @@ On our live copy the host is us. So you can break the page and try a ready-made 
 
 - **A stranger on the public page picks one of six ideas.** The AI writes that decoration when it can be reached, up to 40 times a UTC day. After that, or when the AI is away, the house builds it from its own party box. A stranger never types free words onto the page. The public chores are still planned and built by the house. The check, the burst and the rewind are real.
 - **No real party has been played.** Every guest so far is made up and played by our own tests. The public page calls them "a test guest".
-- **The host's AI ran out of allowance on 28 Dec, and a check on 1 Jan still found it used up.** Before that it wrote the decorations as real code: in its first night alone it took 55 turns, and 8 of them broke the page. Chores were built later, so the AI's part in a chore has only been tried with a pretend AI. Until the allowance is back, the house does the host's work and the visitors' hits too, and the page says so.
+- **The Ollama allowance ran out on 28 Dec.** Before that it wrote the decorations as real code: in its first night alone it took 55 turns, and 8 of them broke the page. On 1 Jan a visitor asked for fireworks, and Grok wrote “booming night-sky fireworks” into the live page. The public chores are still planned and built by the house. The AI's part in a chore has only been tried with a pretend AI.
 - **"Make it real", a button on each gift, is a rehearsal.** The shops are real places on a map, but no shop is contacted. The payment goes to Burst's own practice till, not to a payment company.
 
 ## How it is built
